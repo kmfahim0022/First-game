@@ -3,8 +3,10 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { GraphicsSettings } from './types';
+import { GraphicsSettings, PhotoModeSettings } from './types';
+import { PhotoFilterShader, getFilterIndex } from './PhotoFilterShader';
 import { setMaxTextureAnisotropy } from '../modeling/ProceduralTexture';
 
 const RealityDistortionShader = {
@@ -72,7 +74,11 @@ export class Renderer {
   private renderPass: RenderPass | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private realityPass: ShaderPass | null = null;
+  private bokehPass: BokehPass | null = null;
+  private photoFilterPass: ShaderPass | null = null;
   private usePostProcessing = false;
+  private photoModeActive = false;
+  private photoPostActive = false;
   private envRT: THREE.WebGLRenderTarget | null = null;
   private width = 1280;
   private height = 720;
@@ -103,24 +109,97 @@ export class Renderer {
     scene.environment = this.envRT.texture;
     pmrem.dispose();
 
-    // Post-processing composer (GPU only)
+    // Post-processing composer (eager on GPU; lazy on software GL when Photo Mode activates)
     if (!this.isSoftwareGl) {
-      this.composer = new EffectComposer(this.renderer);
-      this.renderPass = new RenderPass(scene, camera);
-      this.composer.addPass(this.renderPass);
+      this.initComposer(scene, camera);
+    }
+  }
 
-      this.bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(this.width, this.height),
-        0.28,
-        0.4,
-        0.92
-      );
-      this.composer.addPass(this.bloomPass);
+  private initComposer(scene: THREE.Scene, camera: THREE.Camera): void {
+    if (this.composer) return;
+    this.composer = new EffectComposer(this.renderer);
+    this.renderPass = new RenderPass(scene, camera);
+    this.composer.addPass(this.renderPass);
 
-      this.realityPass = new ShaderPass(RealityDistortionShader);
-      this.composer.addPass(this.realityPass);
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(this.width, this.height),
+      0.28,
+      0.4,
+      0.92
+    );
+    this.composer.addPass(this.bloomPass);
 
-      this.composer.setSize(this.width, this.height);
+    this.realityPass = new ShaderPass(RealityDistortionShader);
+    this.composer.addPass(this.realityPass);
+
+    this.bokehPass = new BokehPass(scene, camera, {
+      focus: 8.5,
+      aperture: 0.0005,
+      maxblur: 0.016,
+    });
+    this.bokehPass.enabled = false;
+    this.composer.addPass(this.bokehPass);
+
+    this.photoFilterPass = new ShaderPass(PhotoFilterShader);
+    this.photoFilterPass.enabled = false;
+    this.composer.addPass(this.photoFilterPass);
+
+    this.composer.setSize(this.width, this.height);
+  }
+
+  public setPhotoMode(
+    active: boolean,
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    settings?: PhotoModeSettings
+  ): void {
+    this.photoModeActive = active;
+    if (active) {
+      this.initComposer(scene, camera);
+      if (settings) {
+        this.updatePhotoSettings(settings, 0);
+      }
+    } else {
+      this.photoPostActive = false;
+      if (this.bokehPass) this.bokehPass.enabled = false;
+      if (this.photoFilterPass) this.photoFilterPass.enabled = false;
+    }
+  }
+
+  public updatePhotoSettings(settings: PhotoModeSettings, elapsed: number): void {
+    if (!this.composer) return;
+    const hasFilterAdjust =
+      settings.filter !== 'none' ||
+      Math.abs(settings.exposure) > 0.005 ||
+      Math.abs(settings.contrast - 1.0) > 0.005 ||
+      Math.abs(settings.saturation - 1.0) > 0.005 ||
+      settings.vignette > 0.005 ||
+      settings.grain > 0.005 ||
+      settings.chromaticAberration > 0.005;
+
+    this.photoPostActive = this.photoModeActive && (settings.dofEnabled || hasFilterAdjust);
+
+    if (this.bokehPass) {
+      this.bokehPass.enabled = this.photoModeActive && settings.dofEnabled;
+      const mappedAperture = 0.00004 + Math.pow(THREE.MathUtils.clamp(settings.aperture, 0, 1), 1.8) * 0.0026;
+      const bokehUniforms = this.bokehPass.uniforms as Record<string, THREE.IUniform>;
+      if (bokehUniforms.focus) bokehUniforms.focus.value = settings.focusDistance;
+      if (bokehUniforms.aperture) bokehUniforms.aperture.value = mappedAperture;
+      if (bokehUniforms.maxblur) bokehUniforms.maxblur.value = settings.maxBlur;
+    }
+
+    if (this.photoFilterPass) {
+      this.photoFilterPass.enabled = this.photoModeActive && hasFilterAdjust;
+      const u = this.photoFilterPass.uniforms;
+      u['uFilterType'].value = getFilterIndex(settings.filter);
+      u['uFilterIntensity'].value = settings.filterIntensity;
+      u['uExposure'].value = settings.exposure;
+      u['uContrast'].value = settings.contrast;
+      u['uSaturation'].value = settings.saturation;
+      u['uVignette'].value = settings.vignette;
+      u['uGrain'].value = settings.grain;
+      u['uChromatic'].value = settings.chromaticAberration;
+      u['uTime'].value = elapsed;
     }
   }
 
@@ -174,12 +253,28 @@ export class Renderer {
   }
 
   public render(scene: THREE.Scene, camera: THREE.Camera): void {
-    if (this.usePostProcessing && this.composer) {
+    const shouldCompose = (this.usePostProcessing || this.photoPostActive) && this.composer;
+    if (shouldCompose && this.composer) {
       if (this.renderPass) this.renderPass.camera = camera;
+      if (this.bokehPass) this.bokehPass.camera = camera;
       this.composer.render();
     } else {
       this.renderer.render(scene, camera);
     }
+  }
+
+  public captureScreenshot(
+    scene: THREE.Scene,
+    camera: THREE.Camera
+  ): { dataUrl: string; width: number; height: number } {
+    // Render synchronously immediately before readback so WebGL buffer is never cleared/blank
+    this.render(scene, camera);
+    const canvas = this.renderer.domElement;
+    return {
+      dataUrl: canvas.toDataURL('image/png'),
+      width: canvas.width,
+      height: canvas.height,
+    };
   }
 
   public afterSoftwareDraw(cb: () => void): number {
@@ -205,6 +300,7 @@ export class Renderer {
 
   public dispose(): void {
     this.envRT?.dispose();
+    this.bokehPass?.dispose();
     this.composer?.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement) {

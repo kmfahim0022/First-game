@@ -18,10 +18,13 @@ export class EnvironmentSystem {
   public readonly currentSkyHoriz = new THREE.Color(0x9ecbe8);
   private readonly daySkyTop = new THREE.Color(0x2e6eb5);
   private readonly daySkyHoriz = new THREE.Color(0x9ecbe8);
-  private readonly sunsetSkyTop = new THREE.Color(0x2c365e);
-  private readonly sunsetSkyHoriz = new THREE.Color(0xf08c54);
-  private readonly nightSkyTop = new THREE.Color(0x050914);
-  private readonly nightSkyHoriz = new THREE.Color(0x131d33);
+  private readonly sunsetSkyTop = new THREE.Color(0x28275c);
+  private readonly sunsetSkyHoriz = new THREE.Color(0xf27d52);
+  private readonly nightSkyTop = new THREE.Color(0x040712);
+  private readonly nightSkyHoriz = new THREE.Color(0x0d1b36);
+
+  private readonly _baseShallowColor = new THREE.Color(0x1f8a9c);
+  private readonly _targetShallowColor = new THREE.Color(0x1f8a9c);
 
   private readonly _skyTop = new THREE.Color();
   private readonly _skyHoriz = new THREE.Color();
@@ -55,11 +58,11 @@ export class EnvironmentSystem {
     scene.add(this.lightningLight);
 
     // 2. Horizon-matched Exponential Fog
-    this.fog = new THREE.FogExp2(0x9ecbe8, 0.0042);
+    this.fog = new THREE.FogExp2(0x9ecbe8, 0.0022);
     scene.fog = this.fog;
 
     // 3. Procedural GLSL Sky Dome with Moving Clouds, Stars & Storm Lightning Glow
-    const skyGeom = new THREE.SphereGeometry(290, 32, 20);
+    const skyGeom = new THREE.SphereGeometry(920, 32, 20);
     this.skyMaterial = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
@@ -169,7 +172,10 @@ export class EnvironmentSystem {
     waterMaterial: THREE.ShaderMaterial,
     lampMaterials: THREE.MeshStandardMaterial[],
     lampLights: THREE.PointLight[],
-    windowMaterials: THREE.MeshStandardMaterial[]
+    windowMaterials: THREE.MeshStandardMaterial[],
+    neonBoost = 1.0,
+    waterShiftHex?: number,
+    neonMaterials?: THREE.MeshStandardMaterial[]
   ): void {
     if (this.autoCycle) {
       this.timeOfDay = (this.timeOfDay + dt * 0.25) % 24;
@@ -218,14 +224,14 @@ export class EnvironmentSystem {
     this.fog.color.copy(this._skyHoriz).lerp(new THREE.Color(0xcbdcf5), lightningFlash * 0.45);
     const targetDensity =
       weather === 'fog'
-        ? 0.022
+        ? 0.016
         : weather === 'heavy_rain'
-        ? 0.0115
+        ? 0.0085
         : weather === 'rain'
-        ? 0.0072
-        : weather === 'cloudy'
         ? 0.0052
-        : 0.0036;
+        : weather === 'cloudy'
+        ? 0.0032
+        : 0.0018;
     this.fog.density = THREE.MathUtils.damp(this.fog.density, targetDensity, 2.5, dt);
 
     // Sun, Hemi & Lightning lighting
@@ -247,23 +253,36 @@ export class EnvironmentSystem {
     // Keep skydome centered on camera/player
     this.skyMesh.position.copy(playerPos);
 
-    // Sync water uniforms
+    // Sync water uniforms & dynamic waterfront hologram tint
     waterMaterial.uniforms.uTime.value = elapsed;
     waterMaterial.uniforms.uSunDir.value.copy(this.sunDir);
     waterMaterial.uniforms.uSkyColor.value.copy(this._skyHoriz);
     waterMaterial.uniforms.uFogColor.value.copy(this.fog.color);
     waterMaterial.uniforms.uFogDensity.value = this.fog.density;
+    if (waterMaterial.uniforms.uShallowColor) {
+      if (waterShiftHex !== undefined) {
+        this._targetShallowColor.setHex(waterShiftHex);
+      } else {
+        this._targetShallowColor.copy(this._baseShallowColor);
+      }
+      waterMaterial.uniforms.uShallowColor.value.lerp(this._targetShallowColor, Math.min(1, dt * 2.5));
+    }
 
-    // Streetlamps & Building Windows at Dusk/Night/Heavy Storm
+    // Streetlamps, Neon Grids & Building Windows at Dusk/Night/Heavy Storm
     const nightGlow = Math.max(1 - dayFactor, weather === 'heavy_rain' ? 0.55 : 0);
     for (const lm of lampMaterials) {
-      lm.emissiveIntensity = 0.15 + nightGlow * 2.6;
+      lm.emissiveIntensity = (0.18 + nightGlow * 2.6) * neonBoost;
     }
     for (const pt of lampLights) {
-      pt.intensity = nightGlow * 7.5;
+      pt.intensity = nightGlow * 7.5 * neonBoost;
     }
     for (const wm of windowMaterials) {
-      wm.emissiveIntensity = 0.04 + nightGlow * 0.85;
+      wm.emissiveIntensity = (0.06 + nightGlow * 0.9) * Math.min(1.35, neonBoost);
+    }
+    if (neonMaterials) {
+      for (const nm of neonMaterials) {
+        nm.emissiveIntensity = (0.45 + nightGlow * 1.45) * neonBoost;
+      }
     }
   }
 }

@@ -9,6 +9,9 @@ const _cockpitPos = new THREE.Vector3();
 const _cockpitLook = new THREE.Vector3();
 const _upQuat = new THREE.Quaternion();
 const _localVec = new THREE.Vector3();
+const _photoForward = new THREE.Vector3();
+const _photoRight = new THREE.Vector3();
+const _rollQuat = new THREE.Quaternion();
 
 function safeQuatFromUp(up: THREE.Vector3, out: THREE.Quaternion): THREE.Quaternion {
   const dot = WORLD_UP.dot(up);
@@ -33,9 +36,18 @@ export class CameraController {
   private cinematicAngle = 0.4;
   private collision: CollisionSystem;
 
+  // Free Photo Camera state
+  private photoTarget = new THREE.Vector3();
+  private photoYaw = 0;
+  private photoPitch = 0.18;
+  private photoDistance = 7.0;
+  private savedFov = 62;
+  private savedPos = new THREE.Vector3();
+  private savedLook = new THREE.Vector3();
+
   constructor(collision: CollisionSystem, aspect: number) {
     this.collision = collision;
-    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.12, 420);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.12, 1150);
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLook);
   }
@@ -205,5 +217,103 @@ export class CameraController {
     }
     this.camera.up.copy(this.smoothUp);
     this.camera.lookAt(this.currentLook);
+  }
+
+  public enterPhotoMode(subjectPos: THREE.Vector3): number {
+    this.savedFov = this.camera.fov;
+    this.savedPos.copy(this.currentPos);
+    this.savedLook.copy(this.currentLook);
+
+    this.photoTarget.set(subjectPos.x, subjectPos.y + 1.35, subjectPos.z);
+    const delta = this.camera.position.clone().sub(this.photoTarget);
+    const dist = Math.max(2.0, delta.length());
+    this.photoDistance = THREE.MathUtils.clamp(dist, 2.0, 48.0);
+    this.photoYaw = Math.atan2(delta.x, delta.z);
+    this.photoPitch = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(delta.y / dist, -0.95, 0.95)), -1.15, 1.35);
+
+    return Number(this.photoTarget.distanceTo(this.camera.position).toFixed(1));
+  }
+
+  public resetPhotoCamera(subjectPos: THREE.Vector3): number {
+    this.photoTarget.set(subjectPos.x, subjectPos.y + 1.35, subjectPos.z);
+    this.photoYaw = this.yaw;
+    this.photoPitch = 0.18;
+    this.photoDistance = 6.8;
+    return this.photoDistance;
+  }
+
+  public updatePhoto(
+    dt: number,
+    input: InputState,
+    sensitivity: number,
+    fov: number,
+    rollDeg: number,
+    elevateInput: number,
+    subjectAnchor: THREE.Vector3
+  ): void {
+    this.photoYaw -= input.lookDeltaX * sensitivity * 0.0032;
+    this.photoPitch = THREE.MathUtils.clamp(
+      this.photoPitch + input.lookDeltaY * sensitivity * 0.0028,
+      -1.28,
+      1.38
+    );
+
+    if (input.zoomDelta !== 0) {
+      this.photoDistance = THREE.MathUtils.clamp(
+        this.photoDistance + input.zoomDelta * 0.006,
+        1.4,
+        65.0
+      );
+    }
+
+    // Free fly/pan relative to current photo camera heading
+    const speed = (input.sprint ? 24 : 10) * dt;
+    const forwardMove = (input.forward ? 1 : 0) - (input.backward ? 1 : 0) + input.joystickY;
+    const strafeMove = (input.right ? 1 : 0) - (input.left ? 1 : 0) + input.joystickX;
+
+    if (Math.abs(forwardMove) > 0.01 || Math.abs(strafeMove) > 0.01 || Math.abs(elevateInput) > 0.01) {
+      _photoForward.set(-Math.sin(this.photoYaw), 0, -Math.cos(this.photoYaw)).normalize();
+      _photoRight.set(Math.cos(this.photoYaw), 0, -Math.sin(this.photoYaw)).normalize();
+      this.photoTarget.addScaledVector(_photoForward, forwardMove * speed);
+      this.photoTarget.addScaledVector(_photoRight, strafeMove * speed);
+      this.photoTarget.y += elevateInput * speed;
+
+      // Keep photo camera within a generous 95m bubble around the active subject so streamed city chunks stay loaded
+      _localVec.copy(this.photoTarget).sub(subjectAnchor);
+      if (_localVec.length() > 95) {
+        _localVec.setLength(95);
+        this.photoTarget.copy(subjectAnchor).add(_localVec);
+      }
+      this.photoTarget.x = THREE.MathUtils.clamp(this.photoTarget.x, -560, 560);
+      this.photoTarget.z = THREE.MathUtils.clamp(this.photoTarget.z, -560, 560);
+      this.photoTarget.y = THREE.MathUtils.clamp(this.photoTarget.y, 0.5, 160);
+    }
+
+    const horiz = Math.cos(this.photoPitch) * this.photoDistance;
+    _desiredPos.set(
+      this.photoTarget.x + Math.sin(this.photoYaw) * horiz,
+      this.photoTarget.y + Math.sin(this.photoPitch) * this.photoDistance,
+      this.photoTarget.z + Math.cos(this.photoYaw) * horiz
+    );
+    _desiredPos.y = Math.max(0.45, _desiredPos.y);
+
+    if (Math.abs(this.camera.fov - fov) > 0.05) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    this.camera.position.copy(_desiredPos);
+    _photoForward.copy(this.photoTarget).sub(_desiredPos).normalize();
+    _rollQuat.setFromAxisAngle(_photoForward, THREE.MathUtils.degToRad(rollDeg));
+    this.camera.up.copy(WORLD_UP).applyQuaternion(_rollQuat).normalize();
+    this.camera.lookAt(this.photoTarget);
+  }
+
+  public exitPhotoMode(): void {
+    this.camera.fov = this.savedFov || this.baseFov;
+    this.camera.updateProjectionMatrix();
+    this.camera.up.copy(this.smoothUp);
+    this.currentPos.copy(this.savedPos);
+    this.currentLook.copy(this.savedLook);
   }
 }

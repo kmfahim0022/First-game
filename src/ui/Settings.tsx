@@ -6,6 +6,7 @@ import {
   HUDState,
   WeatherType,
 } from '../core/types';
+import { DISCOVERABLE_LOCATIONS } from '../world/CityBlueprint';
 
 export type ModalTab = 'missions' | 'inventory' | 'graphics' | 'world' | 'audio';
 
@@ -141,36 +142,76 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               ) : (
                 <div className="bg-slate-950/70 border border-emerald-500/30 rounded-lg p-4 text-sm text-emerald-300">
-                  All PARALLAX directives are completed. Keep bending reality or ascending the 30-floor Apex Spire.
+                  All NEXORA directives are completed. Keep exploring Nexora City, discovering landmarks, or ascending the 30-floor Apex Spire.
                 </div>
               )}
 
-              {/* Full City & Anomaly Sector Map */}
+              {/* Full Metropolis & Anomaly Sector Map */}
               <div className="bg-slate-950/70 border border-white/10 rounded-lg p-3">
                 <div className="text-xs text-slate-400 mb-2 flex justify-between font-mono-tabular">
-                  <span>PARALLAX City & Anomaly Map</span>
-                  <span>Floor {hud.playerFloor} · Plane {hud.realityPlane}</span>
+                  <span>WEBCITY · NEXORA CITY Map (1.28 km)</span>
+                  <span>Sites {hud.discoveredLocations.length}/{hud.totalDiscoverableLocations} · FL {hud.playerFloor} · Plane {hud.realityPlane}</span>
                 </div>
-                <svg viewBox="-120 -110 240 220" className="w-full h-52 bg-slate-950 rounded border border-white/10">
-                  {/* Canal */}
-                  <rect x="26" y="-110" width="16" height="220" fill="#0c4a6e" />
-                  {/* Roads */}
-                  <rect x="-74" y="-5" width="168" height="10" fill="#334155" />
-                  <rect x="-23" y="-66" width="10" height="132" fill="#334155" />
-                  <rect x="-60" y="-50" width="8" height="100" fill="#334155" />
-                  <rect x="-60" y="-50" width="76" height="8" fill="#334155" />
-                  <rect x="-60" y="42" width="76" height="8" fill="#334155" />
-                  <rect x="72" y="-36" width="8" height="72" fill="#334155" />
-                  {/* Bridge */}
-                  <rect x="18" y="-6" width="32" height="12" fill="#64748b" />
-                  {/* Apex Spire (30F Impossible Building) */}
-                  <rect x="-9" y="-41" width="14" height="14" fill="#6366f1" fillOpacity="0.4" stroke="#a5b4fc" strokeWidth="1.2" />
-                  <text x="-2" y="-44" textAnchor="middle" fontSize="5.5" fill="#c7d2fe">30F SPIRE</text>
-                  {/* Canal Fracture */}
-                  <rect x="28" y="-6" width="12" height="12" fill="none" stroke="#c084fc" strokeWidth="1.2" strokeDasharray="2 1.5" />
-                  {/* Metro Fault */}
-                  <circle cx="-56" cy="24" r="5" fill="none" stroke="#fb7185" strokeWidth="1.2" />
-                  {/* Objective */}
+                <svg viewBox="-480 -440 960 880" className="w-full h-56 bg-slate-950 rounded border border-white/10">
+                  {/* District Zones */}
+                  <rect x="-135" y="-360" width="250" height="280" fill="#1e293b" fillOpacity="0.45" />
+                  <text x="-10" y="-325" textAnchor="middle" fontSize="22" fill="#94a3b8">AETHER SPIRES</text>
+                  <rect x="-360" y="-360" width="220" height="280" fill="#0f172a" fillOpacity="0.5" />
+                  <text x="-250" y="-325" textAnchor="middle" fontSize="20" fill="#64748b">SYNAPSE TECH</text>
+                  <rect x="-360" y="-74" width="275" height="160" fill="#312e81" fillOpacity="0.22" />
+                  <text x="-222" y="-38" textAnchor="middle" fontSize="20" fill="#a5b4fc">HELIOS GALLERIA</text>
+                  <rect x="-360" y="90" width="260" height="240" fill="#1e3a8a" fillOpacity="0.22" />
+                  <text x="-230" y="290" textAnchor="middle" fontSize="20" fill="#93c5fd">UNIV &amp; METRO B1</text>
+                  <rect x="-90" y="90" width="270" height="200" fill="#064e3b" fillOpacity="0.32" />
+                  <rect x="115" y="-345" width="245" height="265" fill="#451a03" fillOpacity="0.22" />
+                  <text x="235" y="-315" textAnchor="middle" fontSize="20" fill="#fcd34d">SKYLINE HABITATS</text>
+                  <rect x="105" y="-74" width="300" height="350" fill="#3f3f46" fillOpacity="0.25" />
+                  <text x="265" y="45" textAnchor="middle" fontSize="20" fill="#cbd5e1">ORBITAL PORT</text>
+
+                  {/* Canal & Harbor Lake */}
+                  <rect x="24" y="-440" width="22" height="880" fill="#0c4a6e" />
+                  <ellipse cx="105" cy="190" rx="70" ry="80" fill="#0c4a6e" />
+                  <text x="-35" y="205" textAnchor="middle" fontSize="20" fill="#6ee7b7">BIODOME LAKE</text>
+
+                  {/* Major Highways & Arterials */}
+                  <rect x="-460" y="-7" width="920" height="14" fill="#475569" />
+                  <rect x="-380" y="-157" width="740" height="14" fill="#475569" />
+                  <rect x="-380" y="-271" width="740" height="12" fill="#475569" />
+                  <rect x="-380" y="144" width="400" height="12" fill="#475569" />
+                  <rect x="-380" y="304" width="740" height="12" fill="#475569" />
+                  <rect x="-25" y="-430" width="14" height="860" fill="#475569" />
+                  <rect x="-157" y="-380" width="14" height="760" fill="#475569" />
+                  <rect x="188" y="-350" width="14" height="700" fill="#475569" />
+
+                  {/* Elevated Ring Expressway & Monorail Spine */}
+                  <rect x="-215" y="-215" width="430" height="430" fill="none" stroke="#94a3b8" strokeWidth="6" strokeDasharray="12 6" />
+                  <line x1="-340" y1="-96" x2="340" y2="-96" stroke="#06b6d4" strokeWidth="5" />
+
+                  {/* Discoverable Landmark Pins */}
+                  {DISCOVERABLE_LOCATIONS.map((loc) => {
+                    const found = hud.discoveredLocations.includes(loc.id);
+                    return (
+                      <circle
+                        key={loc.id}
+                        cx={loc.x}
+                        cy={loc.z}
+                        r="11"
+                        fill={found ? '#10b981' : '#0f172a'}
+                        stroke={found ? '#6ee7b7' : '#22d3ee'}
+                        strokeWidth="4"
+                      />
+                    );
+                  })}
+
+                  {/* Landmarks & Reality Anomalies */}
+                  <rect x="-14" y="-46" width="24" height="24" fill="#6366f1" stroke="#a5b4fc" strokeWidth="3" />
+                  <circle cx="34" cy="0" r="14" fill="none" stroke="#c084fc" strokeWidth="4" />
+                  <circle cx="-56" cy="24" r="11" fill="none" stroke="#fb7185" strokeWidth="4" />
+                  <circle cx="138" cy="-215" r="12" fill="none" stroke="#a855f7" strokeWidth="4" />
+                  <circle cx="148" cy="58" r="12" fill="none" stroke="#f43f5e" strokeWidth="4" />
+                  <circle cx="-90" cy="-195" r="12" fill="none" stroke="#06b6d4" strokeWidth="4" />
+
+                  {/* Active Objective */}
                   {hud.activeMission &&
                     hud.activeMission.objectives[hud.activeMission.currentObjectiveIndex] && (
                       <circle
@@ -182,18 +223,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           hud.activeMission.objectives[hud.activeMission.currentObjectiveIndex]
                             .targetPosition.z
                         }
-                        r="5.5"
+                        r="16"
                         fill="#f59e0b"
+                        stroke="#0f172a"
+                        strokeWidth="4"
                       />
                     )}
                   {/* Player */}
                   <circle
                     cx={hud.playerPos.x}
                     cy={hud.playerPos.z}
-                    r="4.5"
+                    r="14"
                     fill="#38bdf8"
                     stroke="#fff"
-                    strokeWidth="1.5"
+                    strokeWidth="5"
                   />
                 </svg>
               </div>

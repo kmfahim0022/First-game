@@ -10,6 +10,11 @@ import {
 import { TerrainSampler } from '../core/types';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 
+import {
+  buildMetropolitanInfrastructure,
+  TrafficSignalGroup,
+} from '../world/MetropolitanRoadBuilder';
+
 export interface EnvironmentBuildResult {
   group: THREE.Group;
   roadMaterial: THREE.MeshStandardMaterial;
@@ -24,7 +29,12 @@ export interface EnvironmentBuildResult {
 export function createRoadSystem(
   terrain: TerrainSampler,
   physics: PhysicsWorld
-): { group: THREE.Group; roadMaterial: THREE.MeshStandardMaterial } {
+): {
+  group: THREE.Group;
+  roadMaterial: THREE.MeshStandardMaterial;
+  signals: TrafficSignalGroup;
+  tunnelLights: THREE.MeshStandardMaterial[];
+} {
   const group = new THREE.Group();
   group.name = 'RoadSystem';
 
@@ -183,8 +193,18 @@ export function createRoadSystem(
   physics.addStaticBox(34, roadY + 0.65, -5.3, 16.2, 0.65, 0.2, 0, 0.4);
   physics.addStaticBox(34, roadY + 0.65, 5.3, 16.2, 0.65, 0.2, 0, 0.4);
 
+  // Build massive metropolitan highways, bridges, roundabouts, elevated skyway, underground tunnel & traffic signals
+  const metro = buildMetropolitanInfrastructure(
+    roadMaterial,
+    sidewalkMat,
+    markingMat,
+    whiteMarkMat,
+    physics
+  );
+  group.add(metro.group);
+
   void terrain;
-  return { group, roadMaterial };
+  return { group, roadMaterial, signals: metro.signals, tunnelLights: metro.tunnelLights };
 }
 
 export function createProceduralTree(
@@ -318,11 +338,14 @@ export function createVegetation(
 
   while (placed < grassCount && attempts < grassCount * 6) {
     attempts++;
-    const x = (rng() - 0.5) * 230;
-    const z = (rng() - 0.5) * 230;
+    const x = (rng() - 0.5) * 960;
+    const z = (rng() - 0.5) * 960;
     if (terrain.isOnRoad(x, z)) continue;
+    // Keep grass primarily out of dense CBD asphalt plazas (allow in parks & outskirts)
+    const inPark = x > -95 && x < 185 && z > 85 && z < 295;
+    if (!inPark && Math.abs(x) < 350 && Math.abs(z) < 340) continue;
     const y = terrain.getHeightAt(x, z);
-    if (y < terrain.getWaterLevel() + 0.45 || y > 13.5) continue;
+    if (y < terrain.getWaterLevel() + 0.45 || y > 18.0) continue;
 
     dummy.position.set(x, y - 0.04, z);
     dummy.rotation.set((rng() - 0.5) * 0.2, rng() * Math.PI * 2, (rng() - 0.5) * 0.2);
@@ -358,18 +381,17 @@ export function createVegetation(
   rockInst.receiveShadow = true;
 
   let rPlaced = 0;
-  for (let i = 0; i < rockCount * 4 && rPlaced < rockCount; i++) {
-    const x = (rng() - 0.5) * 240;
-    const z = (rng() - 0.5) * 240;
+  for (let i = 0; i < rockCount * 5 && rPlaced < rockCount; i++) {
+    const x = (rng() - 0.5) * 1020;
+    const z = (rng() - 0.5) * 1020;
     if (terrain.isOnRoad(x, z)) continue;
-    // Keep clear of central town buildings
-    if (Math.abs(x + 26) < 44 && Math.abs(z) < 58) continue;
+    if (Math.abs(x) < 360 && Math.abs(z) < 350 && !(x > -95 && x < 185 && z > 85 && z < 295)) continue;
     const y = terrain.getHeightAt(x, z);
     if (y < terrain.getWaterLevel() - 0.2) continue;
 
     dummy.position.set(x, y + 0.1, z);
     dummy.rotation.set(rng() * 0.4, rng() * Math.PI * 2, rng() * 0.4);
-    dummy.scale.set(0.6 + rng() * 1.3, 0.5 + rng() * 0.9, 0.6 + rng() * 1.3);
+    dummy.scale.set(0.6 + rng() * 1.5, 0.5 + rng() * 1.0, 0.6 + rng() * 1.5);
     dummy.updateMatrix();
     rockInst.setMatrixAt(rPlaced, dummy.matrix);
     c.setScalar(0.75 + rng() * 0.35);
@@ -558,7 +580,7 @@ export function createWaterSurface(waterLevel: number): {
   waterMesh: THREE.Mesh;
   waterMaterial: THREE.ShaderMaterial;
 } {
-  const geom = new THREE.PlaneGeometry(340, 340, 96, 96);
+  const geom = new THREE.PlaneGeometry(1380, 1380, 128, 128);
   geom.rotateX(-Math.PI / 2);
 
   const waterMaterial = new THREE.ShaderMaterial({

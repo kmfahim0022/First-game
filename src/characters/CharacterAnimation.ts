@@ -11,6 +11,8 @@ export type CharacterAnimState =
   | 'turn'
   | 'sit'
   | 'getup'
+  | 'enter_vehicle'
+  | 'exit_vehicle'
   | 'interact';
 
 const _q = new THREE.Quaternion();
@@ -134,7 +136,27 @@ function buildClips(): Record<CharacterAnimState, THREE.AnimationClip> {
     makeQuatTrack('RightLeg', [0, 0.45], [[1.1, 0, 0], [0.04, 0, 0]]),
   ]);
 
-  // 9. INTERACT (Reach / Pickup / Wave)
+  // 9. ENTER VEHICLE (Duck & Slide into Cabin)
+  const enterVehicleClip = new THREE.AnimationClip('enter_vehicle', 0.55, [
+    makePosTrack('Hips', [0, 0.28, 0.55], [[0, 0.92, 0], [0, 0.68, 0], [0, 0.54, 0]]),
+    makeQuatTrack('Spine', [0, 0.28, 0.55], [[0.1, 0, 0], [0.35, -0.25, 0], [0.08, 0, 0]]),
+    makeQuatTrack('LeftUpLeg', [0, 0.55], [[-0.45, 0, 0], [-1.38, 0, 0.08]]),
+    makeQuatTrack('RightUpLeg', [0, 0.55], [[-0.25, 0, 0], [-1.38, 0, -0.08]]),
+    makeQuatTrack('LeftLeg', [0, 0.55], [[0.65, 0, 0], [1.32, 0, 0]]),
+    makeQuatTrack('RightLeg', [0, 0.55], [[0.45, 0, 0], [1.32, 0, 0]]),
+  ]);
+
+  // 10. EXIT VEHICLE (Step Out & Stand)
+  const exitVehicleClip = new THREE.AnimationClip('exit_vehicle', 0.5, [
+    makePosTrack('Hips', [0, 0.25, 0.5], [[0, 0.56, 0], [0, 0.78, 0], [0, 0.94, 0]]),
+    makeQuatTrack('Spine', [0, 0.25, 0.5], [[0.24, 0.18, 0], [0.16, 0, 0], [0.02, 0, 0]]),
+    makeQuatTrack('LeftUpLeg', [0, 0.5], [[-1.15, 0, 0], [0, 0, 0]]),
+    makeQuatTrack('RightUpLeg', [0, 0.5], [[-0.85, 0, 0], [0, 0, 0]]),
+    makeQuatTrack('LeftLeg', [0, 0.5], [[1.05, 0, 0], [0.04, 0, 0]]),
+    makeQuatTrack('RightLeg', [0, 0.5], [[0.75, 0, 0], [0.04, 0, 0]]),
+  ]);
+
+  // 11. INTERACT (Reach / Pickup / Console Activation)
   const interactClip = new THREE.AnimationClip('interact', 0.7, [
     makeQuatTrack('Spine', [0, 0.35, 0.7], [[0.02, 0, 0], [0.22, -0.18, 0], [0.02, 0, 0]]),
     makeQuatTrack('RightArm', [0, 0.35, 0.7], [[0.05, 0, -0.15], [-1.15, 0.25, -0.22], [0.05, 0, -0.15]]),
@@ -151,6 +173,8 @@ function buildClips(): Record<CharacterAnimState, THREE.AnimationClip> {
     turn: turnClip,
     sit: sitClip,
     getup: getupClip,
+    enter_vehicle: enterVehicleClip,
+    exit_vehicle: exitVehicleClip,
     interact: interactClip,
   };
 }
@@ -173,7 +197,14 @@ export class CharacterAnimation {
 
     (Object.keys(sharedClips) as CharacterAnimState[]).forEach((key) => {
       const action = this.mixer.clipAction(sharedClips![key]);
-      if (key === 'jump' || key === 'land' || key === 'getup' || key === 'interact') {
+      if (
+        key === 'jump' ||
+        key === 'land' ||
+        key === 'getup' ||
+        key === 'enter_vehicle' ||
+        key === 'exit_vehicle' ||
+        key === 'interact'
+      ) {
         action.loop = THREE.LoopOnce;
         action.clampWhenFinished = true;
       } else {
@@ -187,7 +218,10 @@ export class CharacterAnimation {
     this.actions.sprint.timeScale = 1.38;
   }
 
-  public triggerOneShot(state: 'land' | 'getup' | 'interact', duration = 0.5): void {
+  public triggerOneShot(
+    state: 'land' | 'getup' | 'enter_vehicle' | 'exit_vehicle' | 'interact',
+    duration = 0.5
+  ): void {
     const action = this.actions[state];
     action.reset();
     action.play();

@@ -1,0 +1,53 @@
+{
+  "mcpServers": {
+    "three-live": {
+      "command": "npx",
+      "args": ["-y", "-p", "three-live", "three-live-cli", "--limits-profile", "web", "mcp"],
+      "env": {
+        "THREE_LIVE_ENGINE": "boa"
+      },
+      "timeout": 30000,
+      "description": "Google Three-Live MCP (validation, 60Hz sim, headless render, spatial measurement; use procedural JS scenes only)"
+    },
+    "context7": {
+      "httpUrl": "https://mcp.context7.com/mcp",
+      "timeout": 15000,
+      "description": "Upstash Context7 MCP for up-to-date /mrdoob/three.js documentation and examples"
+    },
+    "threejs-devtools": {
+      "command": "npx",
+      "args": ["-y", "threejs-devtools-mcp"],
+      "timeout": 30000,
+      "description": "Three.js live browser DevTools bridge (69 scene, shader, material, light, and performance inspection tools)"
+    },
+    "shaderbase": {
+      "httpUrl": "https://mcp.shaderbase.com/mcp",
+      "timeout": 15000,
+      "description": "ShaderBase remote GLSL shader registry MCP (search_shaders, get_shader)"
+    },
+    "parallax-three-docs": {
+      "command": "node",
+      "args": ["mcp/servers/three-docs-mcp.mjs"],
+      "timeout": 15000,
+      "description": "Offline-capable local Three.js (node_modules/three) and PARALLAX module reference indexer"
+    },
+    "parallax-procedural-geometry": {
+      "command": "node",
+      "args": ["mcp/servers/procedural-geometry-mcp.mjs"],
+      "timeout": 15000,
+      "description": "100% procedural Three.js BufferGeometry generator, attribute checker, and format-ban validator"
+    },
+    "parallax-glsl-shader": {
+      "command": "node",
+      "args": ["mcp/servers/glsl-shader-mcp.mjs"],
+      "timeout": 15000,
+      "description": "Compiler-backed glslx GLSL validator, Three.js ShaderChunk inspector, and procedural shader generator"
+    },
+    "parallax-scene-inspector": {
+      "command": "node",
+      "args": ["mcp/servers/scene-inspector-mcp.mjs"],
+      "timeout": 15000,
+      "description": "PARALLAX compliance auditor and confirmation-guarded test-scene preset manager"
+    }
+  }
+}

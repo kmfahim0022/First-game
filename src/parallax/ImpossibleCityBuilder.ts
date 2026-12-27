@@ -634,5 +634,76 @@ export function buildParallaxAnomalies(
     )
   );
 
+  // =========================================================================
+  // 6. EXPANDED METROPOLIS REALITY ANOMALY ZONES (District Landmarks)
+  // =========================================================================
+  // A. Elevated Expressway Fracture on North-East Ring (x = 138, y = 9.8, z = -215)
+  reality.addDualObject(
+    buildDualRealityNode(
+      'dual_expressway_span',
+      'NE Expressway Fracture (Reality B)',
+      new THREE.Vector3(138, 9.8, -215),
+      'B',
+      [{ x: 138, y: 9.4, z: -215, hx: 10.2, hy: 0.42, hz: 6.2 }]
+    )
+  );
+
+  // B. Grand Lake Park Compression Monolith (x = 12, y = 2.0, z = 190)
+  reality.addCompressionNode(
+    createCubeCompressionHelper(
+      scene,
+      physics,
+      'comp_park_monolith',
+      'Lakeside Compression Spire',
+      12,
+      baseY,
+      190,
+      1.5,
+      1.4,
+      1.5,
+      new THREE.Vector3(0.4, 0.4, 0.4),
+      new THREE.Vector3(2.2, 3.0, 2.2),
+      false
+    )
+  );
+
+  // C. Downtown CBD Skybridge Spatial Fold (x = -88, y = 2.2, z = -195)
+  const cbdFoldSpecs = [];
+  for (let i = 0; i < 4; i++) {
+    const t = i / 3;
+    cbdFoldSpecs.push({
+      hx: 1.5,
+      hy: 0.25,
+      hz: 1.8,
+      unfoldedPos: new THREE.Vector3(-88 - i * 4.2, baseY + 0.2, -195),
+      unfoldedRot: new THREE.Euler(0, 0, 0),
+      foldedPos: new THREE.Vector3(-88 - i * 3.2, THREE.MathUtils.lerp(baseY + 0.8, 12.5, t), -195),
+      foldedRot: new THREE.Euler(0, 0, -0.44),
+    });
+  }
+  reality.addSpatialFold(
+    createSpatialFoldBridge(
+      'fold_cbd_skybridge',
+      'Downtown Financial Fold Ramp',
+      new THREE.Vector3(-90, baseY + 1.4, -195),
+      cbdFoldSpecs
+    )
+  );
+
+  // D. Industrial Port Fallen Crane Ramp (x = 148, z = 58) — Causality Rewind [5]!
+  reality.addCausalityNode(
+    createCausalityPlatform(
+      'causality_industrial_crane',
+      'Port Gantry Crane Ramp',
+      3.4,
+      0.38,
+      2.2,
+      new THREE.Vector3(148, baseY + 0.42, 58),
+      new THREE.Euler(0.14, 0.2, -0.25),
+      new THREE.Vector3(148, baseY + 5.8, 58),
+      new THREE.Euler(0, 0, 0)
+    )
+  );
+
   return { windowMaterials };
 }

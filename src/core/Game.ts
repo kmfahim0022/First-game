@@ -1,13 +1,17 @@
 import * as THREE from 'three';
 import {
+  CapturedPhoto,
+  CharacterCustomization,
   DialogueState,
   GamePhase,
   GameSettings,
   HUDState,
   InputState,
+  PhotoModeSettings,
   RealityMechanic,
   WeatherType,
 } from './types';
+import { DEFAULT_PHOTO_SETTINGS } from './PhotoFilterShader';
 import { SceneManager } from './SceneManager';
 import { Renderer } from './Renderer';
 import { GameLoop } from './GameLoop';
@@ -26,6 +30,10 @@ import { SaveSystem } from '../gameplay/SaveSystem';
 import { AudioManager } from '../audio/AudioManager';
 import { RealityEngine } from '../parallax/RealityEngine';
 import { ParallaxDeviceModel } from '../parallax/ParallaxDeviceModel';
+import { CityDiscoverySystem } from '../gameplay/CityDiscoverySystem';
+import { DroneCompanionSystem } from '../gameplay/DroneCompanionSystem';
+import { DEFAULT_MALE_CHARACTER } from '../characters/CharacterPresets';
+import { DISCOVERABLE_LOCATIONS } from '../world/CityBlueprint';
 
 const _camForward = new THREE.Vector3();
 const _vehPos = new THREE.Vector3();
@@ -67,8 +75,14 @@ export class Game {
   private cameraCtrl!: CameraController;
   private npcSystem!: NPCSystem;
   private missionSystem!: MissionSystem;
+  private cityDiscovery!: CityDiscoverySystem;
+  private droneCompanion!: DroneCompanionSystem;
   private interaction!: InteractionSystem;
   private audio!: AudioManager;
+
+  public characterProfile: CharacterCustomization = SaveSystem.loadCharacterProfile() ?? {
+    ...DEFAULT_MALE_CHARACTER,
+  };
 
   public phase: GamePhase = 'loading';
   public settings: GameSettings = {
@@ -114,6 +128,8 @@ export class Game {
   };
 
   private inVehicle = false;
+  private enteringVehicleTimer = 0;
+  private lastElapsed = 0;
   private dialogue: DialogueState | null = null;
   private activeDialogueNpcId: string | null = null;
   private notification: string | null = null;
@@ -123,16 +139,35 @@ export class Game {
   private isPointerDown = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
+  private pointerDownX = 0;
+  private pointerDownY = 0;
   private disposed = false;
+  private perfSampleTimer = 0;
+
+  // Photo Mode state
+  public photoSettings: PhotoModeSettings = { ...DEFAULT_PHOTO_SETTINGS };
+  public capturedPhotos: CapturedPhoto[] = [];
+  private photoElevateUp = false;
+  private photoElevateDown = false;
+  private onPhotoCaptureCallback?: (photos: CapturedPhoto[], settings: PhotoModeSettings) => void;
+  private onPhotoSettingsCallback?: (settings: PhotoModeSettings) => void;
+  private raycaster = new THREE.Raycaster();
+  private rayNdc = new THREE.Vector2();
 
   constructor(
     container: HTMLElement,
     onHudUpdate: (hud: HUDState) => void,
-    onPhaseChange?: (phase: GamePhase) => void
+    onPhaseChange?: (phase: GamePhase) => void,
+    onPhotoUpdate?: {
+      onSettings?: (s: PhotoModeSettings) => void;
+      onPhotos?: (photos: CapturedPhoto[], s: PhotoModeSettings) => void;
+    }
   ) {
     this.container = container;
     this.onHudUpdate = onHudUpdate;
     this.onPhaseChange = onPhaseChange;
+    this.onPhotoSettingsCallback = onPhotoUpdate?.onSettings;
+    this.onPhotoCaptureCallback = onPhotoUpdate?.onPhotos;
 
     const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
     if (isTouch) {
@@ -165,7 +200,8 @@ export class Game {
       this.sceneManager.scene,
       this.physics,
       this.worldData.terrain,
-      playerStart
+      playerStart,
+      this.characterProfile
     );
 
     const carStart = new THREE.Vector3(-12, this.worldData.terrain.getHeightAt(-12, 0) + 0.35, 0);
@@ -180,6 +216,13 @@ export class Game {
 
     this.npcSystem = new NPCSystem(this.sceneManager.scene, this.worldData.terrain);
     this.missionSystem = new MissionSystem(this.sceneManager.scene, this.worldData.terrain);
+    this.cityDiscovery = new CityDiscoverySystem(this.sceneManager.scene);
+    this.droneCompanion = new DroneCompanionSystem(
+      this.sceneManager.scene,
+      this.worldData.terrain,
+      this.physics,
+      playerStart
+    );
     this.interaction = new InteractionSystem();
     this.audio = new AudioManager();
 
@@ -196,7 +239,7 @@ export class Game {
   public setPhase(phase: GamePhase): void {
     this.phase = phase;
     this.onPhaseChange?.(phase);
-    if (phase === 'paused' || phase === 'menu') {
+    if (phase === 'paused' || phase === 'menu' || phase === 'photo' || phase === 'character_select') {
       this.clearHeldInputs();
       if (document.pointerLockElement) {
         document.exitPointerLock?.();
@@ -205,36 +248,170 @@ export class Game {
     this.emitHud();
   }
 
+  public setCharacterCustomization(next: CharacterCustomization, saveToStorage = true): void {
+    this.characterProfile = { ...next };
+    if (this.player) {
+      this.player.applyCustomization(this.characterProfile);
+    }
+    if (saveToStorage) {
+      SaveSystem.saveCharacterProfile(this.characterProfile);
+    }
+    this.emitHud();
+  }
+
+  public enterWorldFromCharacterSelect(next: CharacterCustomization): void {
+    this.setCharacterCustomization(next, true);
+    this.startNewGame();
+  }
+
+  public triggerDroneScan(): void {
+    this.audio.init();
+    if (!this.droneCompanion || this.phase !== 'playing' || this.dialogue) return;
+    const focus = this.inVehicle ? this.vehicle.getPosition(_vehPos) : this.player.position;
+    const res = this.droneCompanion.triggerManualScan(
+      this.lastElapsed,
+      focus,
+      this.reality,
+      this.missionSystem,
+      this.npcSystem
+    );
+    this.audio.playTone3D(this.droneCompanion.position, res.started ? 760 : 420, 0.14);
+    this.showNotification(res.message);
+    this.emitHud();
+  }
+
+  public enterPhotoMode(): void {
+    if (this.phase !== 'playing') return;
+    this.dialogue = null;
+    const focusAnchor = this.inVehicle ? this.vehicle.getPosition(_vehPos) : this.player.position;
+    const initialDist = this.cameraCtrl.enterPhotoMode(focusAnchor);
+    this.photoSettings = {
+      ...this.photoSettings,
+      focusDistance: THREE.MathUtils.clamp(initialDist, 1.5, 150),
+    };
+    this.renderer.setPhotoMode(true, this.sceneManager.scene, this.cameraCtrl.camera, this.photoSettings);
+    this.setPhase('photo');
+    this.onPhotoSettingsCallback?.({ ...this.photoSettings });
+  }
+
+  public exitPhotoMode(): void {
+    if (this.phase !== 'photo') return;
+    this.photoElevateUp = false;
+    this.photoElevateDown = false;
+    this.renderer.setPhotoMode(false, this.sceneManager.scene, this.cameraCtrl.camera);
+    this.cameraCtrl.exitPhotoMode();
+    this.setPhase('playing');
+  }
+
+  public updatePhotoSettings(next: PhotoModeSettings): void {
+    this.photoSettings = { ...next };
+    if (this.phase === 'photo') {
+      this.renderer.updatePhotoSettings(this.photoSettings, performance.now() * 0.001);
+    }
+    this.onPhotoSettingsCallback?.({ ...this.photoSettings });
+  }
+
+  public resetPhotoCamera(): void {
+    if (this.phase !== 'photo') return;
+    const focusAnchor = this.inVehicle ? this.vehicle.getPosition(_vehPos) : this.player.position;
+    const dist = this.cameraCtrl.resetPhotoCamera(focusAnchor);
+    this.updatePhotoSettings({
+      ...this.photoSettings,
+      focusDistance: dist,
+      fov: 50,
+      rollDeg: 0,
+    });
+  }
+
+  public autofocusSubject(): number {
+    const focusAnchor = this.inVehicle ? this.vehicle.getPosition(_vehPos) : this.player.position;
+    const target = focusAnchor.clone().add(new THREE.Vector3(0, 1.35, 0));
+    const dist = THREE.MathUtils.clamp(
+      Number(this.cameraCtrl.camera.position.distanceTo(target).toFixed(1)),
+      1.5,
+      150
+    );
+    this.updatePhotoSettings({ ...this.photoSettings, focusDistance: dist });
+    return dist;
+  }
+
+  public autofocusAtScreenPoint(clientX: number, clientY: number): number | null {
+    if (this.phase !== 'photo') return null;
+    const rect = this.renderer.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    this.rayNdc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.raycaster.setFromCamera(this.rayNdc, this.cameraCtrl.camera);
+    const hits = this.raycaster.intersectObjects(this.sceneManager.scene.children, true);
+    const hit = hits.find((h) => h.distance >= 1.2 && h.distance <= 160);
+    if (!hit) return null;
+    const dist = Number(hit.distance.toFixed(1));
+    this.updatePhotoSettings({ ...this.photoSettings, focusDistance: dist });
+    return dist;
+  }
+
+  public capturePhoto(districtLabel: string): CapturedPhoto {
+    this.audio.init();
+    this.renderer.updatePhotoSettings(this.photoSettings, performance.now() * 0.001);
+    const snap = this.renderer.captureScreenshot(this.sceneManager.scene, this.cameraCtrl.camera);
+    this.audio.playTone3D(this.cameraCtrl.camera.position, 880, 0.09);
+
+    const photo: CapturedPhoto = {
+      id: `shot_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      dataUrl: snap.dataUrl,
+      timestamp: Date.now(),
+      filter: this.photoSettings.filter,
+      district: districtLabel,
+      width: snap.width,
+      height: snap.height,
+    };
+    this.capturedPhotos = [photo, ...this.capturedPhotos].slice(0, 24);
+    this.onPhotoCaptureCallback?.([...this.capturedPhotos], { ...this.photoSettings });
+    return photo;
+  }
+
+  public deleteCapturedPhoto(id: string): void {
+    this.capturedPhotos = this.capturedPhotos.filter((p) => p.id !== id);
+    this.onPhotoCaptureCallback?.([...this.capturedPhotos], { ...this.photoSettings });
+  }
+
   public startNewGame(): void {
     this.audio.init();
     this.inVehicle = false;
+    this.enteringVehicleTimer = 0;
     this.vehicle.isOccupied = false;
     this.reality.setGravityPreset('down', false);
     this.reality.setRealityPlane('A');
     this.reality.setMechanic('spatial_fold');
 
+    if (JSON.stringify(this.player.customization) !== JSON.stringify(this.characterProfile)) {
+      this.player.applyCustomization(this.characterProfile);
+    }
+
+    const playerStart = new THREE.Vector3(-18, this.worldData.terrain.getHeightAt(-18, 12) + 0.1, 12);
     this.player.setVisible(true);
-    this.player.teleport(
-      new THREE.Vector3(-18, this.worldData.terrain.getHeightAt(-18, 12) + 0.1, 12),
-      Math.PI
-    );
+    this.player.teleport(playerStart, Math.PI);
     this.vehicle.physics.teleport(
       new THREE.Vector3(-12, this.worldData.terrain.getHeightAt(-12, 0) + 0.35, 0),
       Math.PI / 2
     );
+    this.droneCompanion?.reset(playerStart);
     this.cameraCtrl.mode = 'third_person';
+    this.cityDiscovery.loadDiscovered([]);
     this.missionSystem.loadState(0, 0, 250, [
       {
         id: 'parallax_device',
-        name: 'PARALLAX Reality Editor',
-        description: 'Edits space folding, gravity vectors, dual realities, scale & causality.',
+        name: 'Reality Field Shifter',
+        description: 'Shifts space folding, gravity vectors, dual realities, scale & causality across Nexora City.',
         quantity: 1,
         category: 'tool',
       },
     ]);
     this.dialogue = null;
     this.setPhase('playing');
-    this.showNotification('PARALLAX Active — Select [1-5] & press [R] or Right-Click to edit reality.');
+    this.showNotification('NEXORA Grid Active — [X] Drone Scan · [1-5] & [R] Shift Reality.');
   }
 
   public continueSavedGame(): boolean {
@@ -244,11 +421,17 @@ export class Game {
       return false;
     }
     this.audio.init();
+    const savedProfile = save.character ?? SaveSystem.loadCharacterProfile();
+    if (savedProfile && JSON.stringify(this.player.customization) !== JSON.stringify(savedProfile)) {
+      this.setCharacterCustomization(savedProfile, true);
+    }
     this.inVehicle = save.inVehicle;
+    this.enteringVehicleTimer = 0;
     this.vehicle.isOccupied = save.inVehicle;
     this.player.setVisible(!save.inVehicle);
     this.player.teleport(new THREE.Vector3(...save.playerPosition), save.playerYaw);
     this.vehicle.physics.teleport(new THREE.Vector3(...save.vehiclePosition), save.vehicleYaw);
+    this.droneCompanion?.reset(this.player.position);
     this.missionSystem.loadState(
       save.currentMissionIndex,
       save.currentObjectiveIndex,
@@ -261,6 +444,7 @@ export class Game {
     this.weather.setWeather(save.weather);
     this.reality.setRealityPlane(save.realityPlane ?? 'A');
     this.reality.setGravityPreset(save.gravityPreset ?? 'down', false);
+    this.cityDiscovery.loadDiscovered(save.discoveredLocations ?? []);
     this.cameraCtrl.mode = save.inVehicle ? 'vehicle' : 'third_person';
     this.setPhase('playing');
     this.showNotification('Checkpoint Loaded');
@@ -270,7 +454,7 @@ export class Game {
   public saveCheckpoint(): void {
     const vPos = this.vehicle.getPosition();
     const ok = SaveSystem.save({
-      version: 2,
+      version: 3,
       timestamp: Date.now(),
       playerPosition: [this.player.position.x, this.player.position.y, this.player.position.z],
       playerYaw: this.player.yaw,
@@ -286,6 +470,8 @@ export class Game {
       weather: this.weather.currentWeather,
       realityPlane: this.reality.realityPlane,
       gravityPreset: this.reality.gravityPreset,
+      discoveredLocations: Array.from(this.cityDiscovery.discoveredIds),
+      character: this.characterProfile,
     });
     if (ok) {
       this.checkpointSavedAt = Date.now();
@@ -307,6 +493,10 @@ export class Game {
     this.environment.timeOfDay = this.settings.timeOfDay;
     this.environment.autoCycle = this.settings.autoCycleTime;
     this.weather.setWeather(this.settings.weather);
+    if (this.worldData?.cityStreamer) {
+      const rMap = { low: 280, medium: 380, high: 460, ultra: 580 };
+      this.worldData.cityStreamer.setDetailRadius(rMap[this.settings.graphics.quality]);
+    }
     this.emitHud();
   }
 
@@ -324,6 +514,9 @@ export class Game {
     const res = this.reality.activate(focus, this.cameraCtrl.camera);
     this.parallaxDevice.triggerPulse();
     if (res.triggered) {
+      if (!this.inVehicle) {
+        this.player.anim.triggerOneShot('interact', 0.45);
+      }
       this.audio.playRealityShift(MECHANIC_PITCH[this.reality.activeMechanic]);
       this.cameraCtrl.triggerShake(0.11);
       if (res.actionId) {
@@ -377,6 +570,7 @@ export class Game {
       | 'interact'
       | 'camera'
       | 'parallax'
+      | 'drone_scan'
       | 'sprint_on'
       | 'sprint_off'
       | 'brake_on'
@@ -387,6 +581,7 @@ export class Game {
     if (btn === 'interact') this.input.interactJustPressed = true;
     if (btn === 'camera') this.input.cameraToggleJustPressed = true;
     if (btn === 'parallax') this.triggerRealityEdit();
+    if (btn === 'drone_scan') this.triggerDroneScan();
     if (btn === 'sprint_on') this.input.sprint = true;
     if (btn === 'sprint_off') this.input.sprint = false;
     if (btn === 'brake_on') this.input.handbrake = true;
@@ -450,16 +645,19 @@ export class Game {
       this.inVehicle = true;
       this.vehicle.isOccupied = true;
       this.reality.setGravityPreset('down', false);
-      this.player.setVisible(false);
+      this.player.anim.triggerOneShot('enter_vehicle', 0.36);
+      this.enteringVehicleTimer = 0.32;
       this.cameraCtrl.mode = 'vehicle';
       this.audio.playTone3D(this.vehicle.getPosition(), 260, 0.16);
       this.showNotification('Entered Coupe — Press V for Cockpit View');
     } else if (res.type === 'exit_vehicle') {
+      this.enteringVehicleTimer = 0;
       this.inVehicle = false;
       this.vehicle.isOccupied = false;
       this.vehicle.getExitPosition(_exitPos);
       this.player.teleport(_exitPos, this.vehicle.getYaw());
       this.player.setVisible(true);
+      this.player.anim.triggerOneShot('exit_vehicle', 0.45);
       this.cameraCtrl.mode = 'third_person';
       this.audio.playTone3D(this.player.position, 210, 0.14);
     } else if (res.type === 'talk_npc' && res.npc) {
@@ -476,8 +674,76 @@ export class Game {
   }
 
   private tick(dt: number, elapsed: number): void {
-    const isMenu = this.phase === 'menu' || this.phase === 'loading';
+    this.lastElapsed = elapsed;
+    const isMenu =
+      this.phase === 'menu' || this.phase === 'loading' || this.phase === 'character_select';
     const isPaused = this.phase === 'paused';
+    const isPhoto = this.phase === 'photo';
+
+    if (isPhoto) {
+      const focusAnchor = this.inVehicle ? this.vehicle.getPosition(_vehPos) : this.player.position;
+      if (!this.photoSettings.freezeTime) {
+        this.weather.update(
+          dt,
+          focusAnchor,
+          this.worldData.roadMaterial,
+          this.worldData.windUniforms,
+          elapsed,
+          this.environment.currentSkyHoriz,
+          this.environment.sunDir,
+          this.environment.fog.color,
+          this.environment.fog.density
+        );
+        this.environment.update(
+          dt,
+          elapsed,
+          focusAnchor,
+          this.weather.currentWeather,
+          this.weather.lightningFlash,
+          this.weather.lightningPos,
+          this.worldData.waterMaterial,
+          this.worldData.lampMaterials,
+          this.worldData.lampLights,
+          this.worldData.windowMaterials,
+          this.cityDiscovery.activeEvent?.neonBoost ?? 1.0,
+          this.cityDiscovery.activeEvent?.waterShiftHex,
+          this.worldData.cityStreamer.matLib.neonMaterials
+        );
+        this.worldData.livingCity.update(
+          dt,
+          elapsed,
+          focusAnchor,
+          this.vehicle.getPosition(_vehPos),
+          this.reality.realityPlane,
+          this.reality.gravityPreset !== 'down'
+        );
+      }
+
+      const elevate = (this.photoElevateUp ? 1 : 0) - (this.photoElevateDown ? 1 : 0);
+      this.cameraCtrl.updatePhoto(
+        dt,
+        this.input,
+        this.settings.controls.mouseSensitivity,
+        this.photoSettings.fov,
+        this.photoSettings.rollDeg,
+        elevate,
+        focusAnchor
+      );
+      this.worldData.terrain.updateLOD(this.cameraCtrl.camera, focusAnchor);
+      this.worldData.cityStreamer.update(dt, elapsed, this.cameraCtrl.camera, focusAnchor);
+      this.renderer.updatePhotoSettings(this.photoSettings, elapsed);
+
+      this.input.jumpJustPressed = false;
+      this.input.interactJustPressed = false;
+      this.input.cameraToggleJustPressed = false;
+      this.input.sitJustPressed = false;
+      this.input.lookDeltaX = 0;
+      this.input.lookDeltaY = 0;
+      this.input.zoomDelta = 0;
+
+      this.renderer.render(this.sceneManager.scene, this.cameraCtrl.camera);
+      return;
+    }
 
     if (!isPaused) {
       this.physics.step(dt);
@@ -485,13 +751,13 @@ export class Game {
       for (const crate of this.worldData.dynamicCrates) {
         const t = crate.body.translation();
         const r = crate.body.rotation();
-        // Keep dynamic crates within playable city bounds during inverted gravity
-        if (Math.abs(t.x) > 130 || Math.abs(t.z) > 130 || t.y > 72 || t.y < -4) {
+        // Keep dynamic crates within expanded 1280m metropolis bounds
+        if (Math.abs(t.x) > 580 || Math.abs(t.z) > 580 || t.y > 120 || t.y < -10) {
           crate.body.setTranslation(
             {
-              x: THREE.MathUtils.clamp(t.x, -120, 120),
-              y: Math.max(2.6, Math.min(60, t.y)),
-              z: THREE.MathUtils.clamp(t.z, -120, 120),
+              x: THREE.MathUtils.clamp(t.x, -560, 560),
+              y: Math.max(2.6, Math.min(100, t.y)),
+              z: THREE.MathUtils.clamp(t.z, -560, 560),
             },
             true
           );
@@ -534,8 +800,17 @@ export class Game {
             }
           );
         } else if (this.inVehicle) {
-          this.vehicle.getPosition(_vehPos);
-          this.player.position.copy(_vehPos);
+          if (this.enteringVehicleTimer > 0) {
+            this.enteringVehicleTimer -= dt;
+            this.player.anim.update(dt);
+            this.player.rig.updateProceduralDetails(dt, elapsed, false);
+            if (this.enteringVehicleTimer <= 0) {
+              this.player.setVisible(false);
+            }
+          } else {
+            this.vehicle.getPosition(_vehPos);
+            this.player.position.copy(_vehPos);
+          }
         }
       }
 
@@ -587,6 +862,7 @@ export class Game {
         }
       );
 
+      const activeCityEvt = this.cityDiscovery.activeEvent;
       this.environment.update(
         dt,
         elapsed,
@@ -597,12 +873,53 @@ export class Game {
         this.worldData.waterMaterial,
         this.worldData.lampMaterials,
         this.worldData.lampLights,
-        this.worldData.windowMaterials
+        this.worldData.windowMaterials,
+        activeCityEvt?.neonBoost ?? 1.0,
+        activeCityEvt?.waterShiftHex,
+        this.worldData.cityStreamer.matLib.neonMaterials
       );
 
-      this.worldData.terrain.updateLOD(this.cameraCtrl.camera);
+      this.worldData.terrain.updateLOD(this.cameraCtrl.camera, focusPos);
+      this.worldData.cityStreamer.update(dt, elapsed, this.cameraCtrl.camera, focusPos);
+      this.worldData.livingCity.update(
+        dt,
+        elapsed,
+        focusPos,
+        this.vehicle.getPosition(_vehPos),
+        this.reality.realityPlane,
+        this.reality.gravityPreset !== 'down'
+      );
+
+      // Mobile/GPU Adaptive Performance Guard
+      if (!isMenu && !this.renderer.isSoftwareGl && this.loop) {
+        this.perfSampleTimer += dt;
+        if (this.perfSampleTimer >= 4.0) {
+          this.perfSampleTimer = 0;
+          if (this.loop.currentFps > 0 && this.loop.currentFps < 26 && this.settings.graphics.quality !== 'low') {
+            this.settings.graphics.quality = this.settings.graphics.quality === 'ultra' ? 'high' : 'medium';
+            this.settings.graphics.resolutionScale = Math.max(0.7, this.settings.graphics.resolutionScale - 0.12);
+            this.applySettings(this.settings);
+          }
+        }
+      }
 
       if (!isMenu) {
+        this.cityDiscovery.update(
+          dt,
+          elapsed,
+          focusPos,
+          (loc) => {
+            this.missionSystem.credits += loc.rewardCredits;
+            this.audio.playMissionChime(false);
+            this.showNotification(`Discovered: ${loc.name} (+${loc.rewardCredits} CR)`);
+            this.saveCheckpoint();
+          },
+          (evt) => {
+            this.worldData.livingCity.setDroneSpeedBoost(evt?.droneSpeedBoost ?? 1.0);
+            this.showNotification(evt ? evt.label : 'Nexora City Grid Nominal');
+          }
+        );
+
         this.missionSystem.update(
           elapsed,
           focusPos,
@@ -614,6 +931,35 @@ export class Game {
             this.showNotification(msg);
             this.audio.playMissionChime(isMajor);
             this.saveCheckpoint();
+          }
+        );
+
+        const activeYaw = this.inVehicle ? this.vehicle.getYaw() : this.player.yaw;
+        this.droneCompanion.update(
+          dt,
+          elapsed,
+          focusPos,
+          activeYaw,
+          this.inVehicle,
+          this.cameraCtrl.mode === 'first_person',
+          this.reality,
+          this.missionSystem,
+          this.npcSystem,
+          this.inVehicle ? this.vehicle.physics.collider.handle : this.player.collider.handle,
+          (poi) => {
+            this.audio.playTone3D(this.droneCompanion.position, 640, 0.12);
+            this.showNotification(`AURA-7 Scanning: ${poi.name}`);
+          },
+          (poi, isFirstTime) => {
+            if (isFirstTime) {
+              this.missionSystem.credits += poi.rewardCredits;
+              this.audio.playTone3D(poi.position, 840, 0.2);
+              this.showNotification(`Scan Complete: ${poi.name} (+${poi.rewardCredits} CR)`);
+              this.saveCheckpoint();
+            } else {
+              this.audio.playTone3D(poi.position, 720, 0.14);
+              this.showNotification(`Telemetry Updated: ${poi.name}`);
+            }
           }
         );
 
@@ -730,21 +1076,33 @@ export class Game {
       playerYaw: this.inVehicle ? this.vehicle.getYaw() : this.player.yaw,
       checkpointSavedAt: this.checkpointSavedAt,
       notification: this.notification,
+      discoveredLocations: Array.from(this.cityDiscovery.discoveredIds),
+      totalDiscoverableLocations: DISCOVERABLE_LOCATIONS.length,
+      activeCityEvent: this.cityDiscovery.activeEvent?.label ?? null,
+      droneScan: this.droneCompanion
+        ? this.droneCompanion.getHudInfo(activePos)
+        : {
+            state: 'escort',
+            targetName: null,
+            targetCategory: null,
+            targetDistance: null,
+            scanHint: null,
+            progress: 0,
+            scannedCount: 0,
+          },
     });
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
     if (this.phase === 'menu') {
-      if (e.code === 'Enter' || e.code === 'Space') {
-        e.preventDefault();
-        this.startNewGame();
-      }
       return;
     }
 
     if (e.code === 'Escape') {
       e.preventDefault();
-      if (this.dialogue) {
+      if (this.phase === 'photo') {
+        this.exitPhotoMode();
+      } else if (this.dialogue) {
         this.closeDialogue();
       } else if (this.phase === 'playing') {
         this.setPhase('paused');
@@ -754,9 +1112,49 @@ export class Game {
       return;
     }
 
+    if (this.phase === 'photo') {
+      switch (e.code) {
+        case 'KeyP':
+          if (!e.repeat) this.exitPhotoMode();
+          return;
+        case 'KeyW':
+        case 'ArrowUp':
+          this.input.forward = true;
+          return;
+        case 'KeyS':
+        case 'ArrowDown':
+          this.input.backward = true;
+          return;
+        case 'KeyA':
+        case 'ArrowLeft':
+          this.input.left = true;
+          return;
+        case 'KeyD':
+        case 'ArrowRight':
+          this.input.right = true;
+          return;
+        case 'KeyE':
+          this.photoElevateUp = true;
+          return;
+        case 'KeyQ':
+          this.photoElevateDown = true;
+          return;
+        case 'ShiftLeft':
+        case 'ShiftRight':
+          this.input.sprint = true;
+          return;
+      }
+      return;
+    }
+
     if (this.phase !== 'playing') return;
 
     switch (e.code) {
+      case 'KeyP':
+        if (!e.repeat && !this.dialogue) {
+          this.enterPhotoMode();
+        }
+        break;
       case 'KeyW':
       case 'ArrowUp':
         this.input.forward = true;
@@ -818,6 +1216,9 @@ export class Game {
       case 'KeyR':
         if (!e.repeat) this.triggerRealityEdit();
         break;
+      case 'KeyX':
+        if (!e.repeat && !this.dialogue) this.triggerDroneScan();
+        break;
       case 'KeyG':
         if (!e.repeat) this.resetGravity();
         break;
@@ -846,6 +1247,12 @@ export class Game {
       case 'ShiftRight':
         this.input.sprint = false;
         break;
+      case 'KeyE':
+        this.photoElevateUp = false;
+        break;
+      case 'KeyQ':
+        this.photoElevateDown = false;
+        break;
       case 'Space':
         this.input.handbrake = false;
         break;
@@ -853,16 +1260,18 @@ export class Game {
   };
 
   private onMouseDown = (e: MouseEvent): void => {
-    if (this.phase !== 'playing' || this.dialogue) return;
+    if ((this.phase !== 'playing' && this.phase !== 'photo') || this.dialogue) return;
     if (e.target !== this.renderer.renderer.domElement) return;
     this.audio.init();
-    if (e.button === 2) {
+    if (e.button === 2 && this.phase === 'playing') {
       this.triggerRealityEdit();
       return;
     }
     this.isPointerDown = true;
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
+    this.pointerDownX = e.clientX;
+    this.pointerDownY = e.clientY;
   };
 
   private onContextMenu = (e: MouseEvent): void => {
@@ -872,7 +1281,7 @@ export class Game {
   };
 
   private onMouseMove = (e: MouseEvent): void => {
-    if (this.phase !== 'playing') return;
+    if (this.phase !== 'playing' && this.phase !== 'photo') return;
     if (document.pointerLockElement === this.renderer.renderer.domElement) {
       this.input.lookDeltaX += e.movementX;
       this.input.lookDeltaY += e.movementY;
@@ -884,12 +1293,18 @@ export class Game {
     }
   };
 
-  private onMouseUp = (): void => {
+  private onMouseUp = (e: MouseEvent): void => {
+    if (this.isPointerDown && this.phase === 'photo' && e.target === this.renderer.renderer.domElement) {
+      const moved = Math.hypot(e.clientX - this.pointerDownX, e.clientY - this.pointerDownY);
+      if (moved < 5) {
+        this.autofocusAtScreenPoint(e.clientX, e.clientY);
+      }
+    }
     this.isPointerDown = false;
   };
 
   private onWheel = (e: WheelEvent): void => {
-    if (this.phase !== 'playing') return;
+    if (this.phase !== 'playing' && this.phase !== 'photo') return;
     this.input.zoomDelta += e.deltaY;
   };
 
@@ -902,6 +1317,8 @@ export class Game {
 
   private onBlur = (): void => {
     this.clearHeldInputs();
+    this.photoElevateUp = false;
+    this.photoElevateDown = false;
     this.isPointerDown = false;
   };
 

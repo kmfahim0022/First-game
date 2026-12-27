@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { createDetailedHuman, DetailedHumanResult } from '../modeling/CharacterModeler';
+import { createDetailedHuman, DetailedHumanResult, disposeDetailedHuman } from '../modeling/CharacterModeler';
 import { CharacterRig } from './CharacterRig';
 import { CharacterAnimation } from './CharacterAnimation';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
-import { InputState, TerrainSampler } from '../core/types';
+import { CharacterCustomization, InputState, TerrainSampler } from '../core/types';
 import { createContactShadowTexture } from '../modeling/ProceduralTexture';
+import { DEFAULT_MALE_CHARACTER } from './CharacterPresets';
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const _moveVec = new THREE.Vector3();
@@ -27,9 +28,10 @@ function safeQuatFromUp(up: THREE.Vector3, out: THREE.Quaternion): THREE.Quatern
 }
 
 export class CharacterController {
-  public readonly human: DetailedHumanResult;
-  public readonly rig: CharacterRig;
-  public readonly anim: CharacterAnimation;
+  public human: DetailedHumanResult;
+  public rig: CharacterRig;
+  public anim: CharacterAnimation;
+  public customization: CharacterCustomization;
   public readonly body: RAPIER.RigidBody;
   public readonly collider: RAPIER.Collider;
   public readonly contactShadow: THREE.Mesh;
@@ -44,6 +46,7 @@ export class CharacterController {
   public isVisible = true;
   public stepDistance = 0;
 
+  private scene: THREE.Scene;
   private physics: PhysicsWorld;
   private terrain: TerrainSampler;
   private normalVel = 0;
@@ -57,20 +60,16 @@ export class CharacterController {
     scene: THREE.Scene,
     physics: PhysicsWorld,
     terrain: TerrainSampler,
-    startPos: THREE.Vector3
+    startPos: THREE.Vector3,
+    initialCustomization: CharacterCustomization = DEFAULT_MALE_CHARACTER
   ) {
+    this.scene = scene;
     this.physics = physics;
     this.terrain = terrain;
     this.position.copy(startPos);
+    this.customization = { ...initialCustomization };
 
-    this.human = createDetailedHuman({
-      skinColor: 0xd8a080,
-      jacketColor: 0x1e3a5f,
-      pantsColor: 0x1e293b,
-      hairColor: 0x1f1713,
-      shoeColor: 0x2a2f3a,
-      hasJacket: true,
-    });
+    this.human = createDetailedHuman(this.customization);
     this.human.root.position.copy(this.position);
     scene.add(this.human.root);
 
@@ -99,6 +98,26 @@ export class CharacterController {
       .setFriction(0.0)
       .setRestitution(0.0);
     this.collider = physics.world.createCollider(colDesc, this.body);
+  }
+
+  public applyCustomization(next: CharacterCustomization): void {
+    this.customization = { ...next };
+    const prevHuman = this.human;
+    prevHuman.root.remove(this.contactShadow);
+    this.scene.remove(prevHuman.root);
+    disposeDetailedHuman(prevHuman);
+
+    this.human = createDetailedHuman(this.customization);
+    this.human.root.position.copy(this.position);
+    _yawQuat.setFromAxisAngle(WORLD_UP, this.yaw);
+    safeQuatFromUp(this.currentUp, _upQuat);
+    this.human.root.quaternion.copy(_upQuat).multiply(_yawQuat);
+    this.human.root.visible = this.isVisible;
+    this.human.root.add(this.contactShadow);
+    this.scene.add(this.human.root);
+
+    this.rig = new CharacterRig(this.human);
+    this.anim = new CharacterAnimation(this.human);
   }
 
   public setVisible(visible: boolean): void {
@@ -198,12 +217,12 @@ export class CharacterController {
     }
 
     // Safety bounds if player flies off into open sky under wall/inverted gravity
-    const bound = 142;
+    const bound = 590;
     if (
       Math.abs(this.position.x) > bound ||
       Math.abs(this.position.z) > bound ||
-      this.position.y > 92 ||
-      this.position.y < -8
+      this.position.y > 125 ||
+      this.position.y < -12
     ) {
       if (this.currentUp.y < 0.8) {
         onOutOfBoundsReset?.();

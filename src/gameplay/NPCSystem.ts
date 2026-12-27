@@ -54,7 +54,7 @@ export class NPCSystem {
         pants: 0x1e293b,
         hair: 0x2d1b14,
         lines: [
-          'The city physics grid just fractured. Take the Parallax Device — press [1-5] to pick a rule and [R] or Right-Click to edit reality.',
+          'The city physics grid just fractured. Take the Parallax Device — press [1-5] to pick a rule and [R] or Right-Click to shift reality across Nexora City.',
           'First, inspect the fractured Canal Bridge east of Main Street. Switch to Reality Duplication [3] and press [R] to phase in the intact Reality B span!',
           'You can also press [1] near Cyan Fold Seams to bend roads together, or [4] on Emerald Compression Blocks to scale them up.',
         ],

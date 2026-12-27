@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  Aperture,
   Camera,
   Cloud,
   CloudFog,
@@ -13,6 +14,7 @@ import {
   Menu,
   Orbit,
   Package,
+  Radar,
   RotateCcw,
   Sun,
   Volume2,
@@ -20,6 +22,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { HUDState, RealityMechanic, WeatherType } from '../core/types';
+import { getDistrictAt, NEXORA_DISTRICT_NAMES } from '../world/CityBlueprint';
 
 interface HUDProps {
   hud: HUDState;
@@ -34,6 +37,8 @@ interface HUDProps {
   onTriggerReality: () => void;
   onResetGravity: () => void;
   onToggleCamera: () => void;
+  onOpenPhotoMode: () => void;
+  onTriggerDroneScan: () => void;
   onAdvanceDialogue: () => void;
   onCloseDialogue: () => void;
   onTouchJoystick: (x: number, y: number) => void;
@@ -43,6 +48,7 @@ interface HUDProps {
       | 'interact'
       | 'camera'
       | 'parallax'
+      | 'drone_scan'
       | 'sprint_on'
       | 'sprint_off'
       | 'brake_on'
@@ -107,6 +113,8 @@ export const HUD: React.FC<HUDProps> = ({
   onTriggerReality,
   onResetGravity,
   onToggleCamera,
+  onOpenPhotoMode,
+  onTriggerDroneScan,
   onAdvanceDialogue,
   onCloseDialogue,
   onTouchJoystick,
@@ -123,9 +131,10 @@ export const HUD: React.FC<HUDProps> = ({
     ? hud.activeMission.objectives[hud.activeMission.currentObjectiveIndex]
     : null;
 
-  const mapScale = 0.42;
+  const mapScale = 0.22;
   const toMapX = (wx: number) => 56 + (wx - hud.playerPos.x) * mapScale;
   const toMapY = (wz: number) => 56 + (wz - hud.playerPos.z) * mapScale;
+  const districtLabel = NEXORA_DISTRICT_NAMES[getDistrictAt(hud.playerPos.x, hud.playerPos.z)];
 
   const handleJoyStart = (e: React.TouchEvent<HTMLDivElement>) => {
     const t = e.changedTouches[0];
@@ -214,12 +223,14 @@ export const HUD: React.FC<HUDProps> = ({
 
       {/* TOP PERIMETER BAR */}
       <div className="flex items-start justify-between gap-4">
-        {/* Top-Left: Mission Tracker & Reality State */}
-        <div className="max-w-xs bg-slate-950/88 border border-white/12 rounded-lg px-3.5 py-2.5">
+        {/* Top-Left: Mission Tracker, Discoveries & Reality State */}
+        <div className="max-w-xs bg-slate-950/90 border border-white/12 rounded-lg px-3.5 py-2.5">
           <div className="flex items-center flex-wrap gap-2 text-xs text-slate-300 font-mono-tabular mb-1">
             <span className="text-cyan-300 font-semibold">REALITY {hud.realityPlane}</span>
             <span>·</span>
             <span className="text-amber-300">G: {hud.gravityPreset.toUpperCase()}</span>
+            <span>·</span>
+            <span className="text-slate-200">{districtLabel}</span>
             {hud.playerFloor > 1 && (
               <>
                 <span>·</span>
@@ -238,9 +249,59 @@ export const HUD: React.FC<HUDProps> = ({
             </div>
           ) : (
             <div className="text-xs text-emerald-400 font-medium">
-              All Parallax Anomalies Resolved — Free Roam ({hud.credits} CR)
+              Free Roam · Nexora City ({hud.credits} CR)
             </div>
           )}
+          <div className="flex items-center justify-between gap-2 mt-1.5 pt-1.5 border-t border-white/10 text-[11px] font-mono-tabular text-slate-400">
+            <span>Sites {hud.discoveredLocations.length}/{hud.totalDiscoverableLocations}</span>
+            <span>{hud.credits} CR</span>
+          </div>
+          {hud.activeCityEvent && (
+            <div className="mt-1 text-[11px] font-medium text-cyan-300 truncate">
+              {hud.activeCityEvent}
+            </div>
+          )}
+
+          {/* AURA-7 Drone Companion Telemetry */}
+          <div className="mt-1.5 pt-1.5 border-t border-white/10 flex items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-mono-tabular">
+                <Radar className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                <span className="text-cyan-300 font-semibold">AURA-7</span>
+                <span className="text-slate-400 truncate">
+                  {hud.droneScan.state === 'scanning'
+                    ? `Scan ${Math.round(hud.droneScan.progress * 100)}%`
+                    : hud.droneScan.state === 'approaching'
+                      ? 'Approaching'
+                      : hud.droneScan.state === 'complete'
+                        ? 'Locked'
+                        : `Escort · ${hud.droneScan.scannedCount} scanned`}
+                </span>
+              </div>
+              {hud.droneScan.targetName && (
+                <div className="text-[11px] text-amber-300 truncate">
+                  {hud.droneScan.targetName}
+                  {hud.droneScan.targetDistance !== null ? ` (${hud.droneScan.targetDistance}m)` : ''}
+                </div>
+              )}
+              {hud.droneScan.state === 'scanning' && (
+                <div className="mt-1 h-1 w-full bg-slate-800 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-cyan-400 transition-transform origin-left"
+                    style={{ transform: `scaleX(${Math.max(0.05, hud.droneScan.progress)})` }}
+                  />
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={onTriggerDroneScan}
+              title="Trigger AURA-7 POI Scan (X)"
+              className="pointer-events-auto shrink-0 px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-cyan-400/40 text-[10px] font-mono-tabular font-bold text-cyan-300"
+            >
+              SCAN (X)
+            </button>
+          </div>
         </div>
 
         {/* Top-Right: Minimap & Quick Utility Actions */}
@@ -268,12 +329,22 @@ export const HUD: React.FC<HUDProps> = ({
                 </clipPath>
               </defs>
               <g clipPath="url(#miniClip)">
-                <rect x={toMapX(27)} y="0" width="14" height="112" fill="#0e4d64" />
-                <rect x={toMapX(-74)} y={toMapY(-5)} width={168 * mapScale} height={10 * mapScale} fill="#334155" />
-                <rect x={toMapX(-23)} y={toMapY(-66)} width={10 * mapScale} height={132 * mapScale} fill="#334155" />
-                <rect x={toMapX(18)} y={toMapY(-5)} width={32 * mapScale} height={10 * mapScale} fill="#64748b" />
-                {/* Impossible Building Spire Marker */}
-                <rect x={toMapX(-7)} y={toMapY(-39)} width={10 * mapScale} height={10 * mapScale} fill="#a855f7" />
+                {/* Canal & Harbor Lake */}
+                <rect x={toMapX(26)} y="0" width={16 * mapScale} height="112" fill="#0e4d64" />
+                <ellipse cx={toMapX(105)} cy={toMapY(190)} rx={68 * mapScale} ry={78 * mapScale} fill="#0e4d64" />
+                {/* Major City Arterials */}
+                <rect x={toMapX(-450)} y={toMapY(-5)} width={900 * mapScale} height={11 * mapScale} fill="#334155" />
+                <rect x={toMapX(-360)} y={toMapY(-155)} width={720 * mapScale} height={10 * mapScale} fill="#334155" />
+                <rect x={toMapX(-360)} y={toMapY(-270)} width={720 * mapScale} height={9 * mapScale} fill="#334155" />
+                <rect x={toMapX(-360)} y={toMapY(305)} width={720 * mapScale} height={9 * mapScale} fill="#334155" />
+                <rect x={toMapX(-23)} y={toMapY(-450)} width={11 * mapScale} height={900 * mapScale} fill="#334155" />
+                <rect x={toMapX(-155)} y={toMapY(-380)} width={10 * mapScale} height={760 * mapScale} fill="#334155" />
+                <rect x={toMapX(190)} y={toMapY(-340)} width={10 * mapScale} height={680 * mapScale} fill="#334155" />
+                {/* Elevated Skyway Ring & Monorail Spine */}
+                <rect x={toMapX(-215)} y={toMapY(-215)} width={430 * mapScale} height={430 * mapScale} fill="none" stroke="#64748b" strokeWidth="1.5" />
+                <rect x={toMapX(-340)} y={toMapY(-97)} width={680 * mapScale} height={2 * mapScale} fill="#06b6d4" opacity="0.85" />
+                {/* Apex Spire Marker */}
+                <rect x={toMapX(-7)} y={toMapY(-39)} width={Math.max(4, 10 * mapScale)} height={Math.max(4, 10 * mapScale)} fill="#a855f7" />
                 {activeObj && (
                   <circle
                     cx={toMapX(activeObj.targetPosition.x)}
@@ -306,6 +377,15 @@ export const HUD: React.FC<HUDProps> = ({
               className="w-11 h-11 flex items-center justify-center rounded-lg bg-slate-950/90 border border-white/15 text-slate-100 hover:bg-slate-800 transition-colors"
             >
               <Camera className="w-5 h-5 text-cyan-300" />
+            </button>
+            <button
+              type="button"
+              onClick={onOpenPhotoMode}
+              title="Photo Mode (P): Depth of Field, Filters & Screenshot"
+              aria-label="Open Photo Mode"
+              className="w-11 h-11 flex items-center justify-center rounded-lg bg-slate-950/90 border border-white/15 text-slate-100 hover:bg-slate-800 transition-colors"
+            >
+              <Aperture className="w-5 h-5 text-amber-300" />
             </button>
             <button
               type="button"
@@ -489,7 +569,7 @@ export const HUD: React.FC<HUDProps> = ({
                   className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 hover:bg-white text-slate-950 text-xs font-bold whitespace-nowrap shrink-0"
                 >
                   <Zap className="w-3.5 h-3.5" />
-                  <span>Edit (R)</span>
+                  <span>Shift (R)</span>
                 </button>
 
                 {hud.gravityPreset !== 'down' && (
@@ -513,11 +593,19 @@ export const HUD: React.FC<HUDProps> = ({
           <div className="pointer-events-auto grid grid-cols-2 gap-2 shrink-0">
             <button
               type="button"
+              onTouchStart={() => onTouchButton('drone_scan')}
+              className="w-12 h-12 rounded-lg bg-slate-900/95 border border-cyan-400/50 text-cyan-300 flex items-center justify-center text-[11px] font-bold"
+              aria-label="Drone Scan"
+            >
+              SCAN
+            </button>
+            <button
+              type="button"
               onTouchStart={() => onTouchButton('parallax')}
               className="w-12 h-12 rounded-lg bg-cyan-500/95 text-slate-950 flex items-center justify-center text-[11px] font-bold"
-              aria-label="Edit Reality"
+              aria-label="Shift Reality"
             >
-              EDIT
+              SHIFT
             </button>
             <button
               type="button"
@@ -538,9 +626,9 @@ export const HUD: React.FC<HUDProps> = ({
             <button
               type="button"
               onTouchStart={() => onTouchButton('jump')}
-              className="w-12 h-12 rounded-lg bg-purple-500/90 text-white flex items-center justify-center text-[11px] font-bold"
+              className="col-span-2 h-11 rounded-lg bg-purple-500/90 text-white flex items-center justify-center text-[11px] font-bold"
             >
-              {hud.inVehicle ? 'HBK' : 'JMP'}
+              {hud.inVehicle ? 'HANDBRAKE' : 'JUMP'}
             </button>
           </div>
         ) : (

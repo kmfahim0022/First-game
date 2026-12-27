@@ -2,21 +2,42 @@ import * as THREE from 'three';
 import { TerrainSampler } from '../core/types';
 import { createGrassTerrainTextureSet, fbm2D } from '../modeling/ProceduralTexture';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
+import {
+  CHUNK_GRID,
+  CHUNK_SIZE,
+  ROAD_Y,
+  WATER_LEVEL,
+  WORLD_HALF,
+  WORLD_SIZE,
+  getCanalCenterX,
+  getTunnelDepth,
+  isOnCityRoad,
+} from './CityBlueprint';
+
+interface TerrainChunkEntry {
+  ix: number;
+  iz: number;
+  cx: number;
+  cz: number;
+  lod: THREE.LOD | null;
+  active: boolean;
+}
 
 export class TerrainSystem implements TerrainSampler {
-  public readonly worldSize = 320;
-  public readonly halfSize = 160;
-  public readonly chunkCount = 5;
-  public readonly chunkSize = 64;
-  public readonly waterLevel = -0.55;
+  public readonly worldSize = WORLD_SIZE;
+  public readonly halfSize = WORLD_HALF;
+  public readonly chunkCount = CHUNK_GRID;
+  public readonly chunkSize = CHUNK_SIZE;
+  public readonly waterLevel = WATER_LEVEL;
   public readonly group = new THREE.Group();
 
-  private lodChunks: THREE.LOD[] = [];
+  private chunks: TerrainChunkEntry[] = [];
   private material: THREE.MeshStandardMaterial;
+  private buildQueue: TerrainChunkEntry[] = [];
 
   constructor() {
     this.group.name = 'TerrainChunks';
-    const grassTex = createGrassTerrainTextureSet(8, 8);
+    const grassTex = createGrassTerrainTextureSet(28, 28);
     this.material = new THREE.MeshStandardMaterial({
       map: grassTex.map,
       normalMap: grassTex.normalMap,
@@ -32,68 +53,86 @@ export class TerrainSystem implements TerrainSampler {
   }
 
   public isOnRoad(x: number, z: number): boolean {
-    // Main E-W highway at z = 0 (from x = -72 to x = 92)
-    if (Math.abs(z) < 6.0 && x > -74 && x < 94) return true;
-    // Main N-S avenue at x = -18 (from z = -66 to z = 66)
-    if (Math.abs(x + 18) < 5.5 && Math.abs(z) < 68) return true;
-    // West avenue at x = -56
-    if (Math.abs(x + 56) < 4.5 && Math.abs(z) < 52) return true;
-    // North & South cross streets at z = ±46
-    if ((Math.abs(z - 46) < 4.5 || Math.abs(z + 46) < 4.5) && x > -62 && x < 18) return true;
-    // East outpost loop at x = 76
-    if (Math.abs(x - 76) < 4.8 && Math.abs(z) < 38) return true;
-    return false;
+    return isOnCityRoad(x, z);
   }
 
   public getHeightAt(x: number, z: number): number {
-    // Canal river channel centered along x = 34 (curving gently with z)
-    const canalCenterX = 34 + Math.sin(z * 0.025) * 4.5;
+    // 1. Winding Canal Channel along x ~ 34
+    const canalCenterX = getCanalCenterX(z);
     const distToCanal = Math.abs(x - canalCenterX);
     let canalCarve = 0;
-    if (distToCanal < 15) {
-      const t = 1 - THREE.MathUtils.smoothstep(distToCanal, 6.5, 15);
+    if (distToCanal < 15.5) {
+      const t = 1 - THREE.MathUtils.smoothstep(distToCanal, 6.5, 15.5);
       canalCarve = t * 5.2;
     }
 
-    // Town plateau (x in [-72, 20], z in [-66, 66]) smoothly flattened to y = 2.0
-    const dxTown = Math.max(0, Math.abs(x + 26) - 42);
-    const dzTown = Math.max(0, Math.abs(z) - 60);
-    const townDist = Math.hypot(dxTown, dzTown);
-    const townBlend = 1 - THREE.MathUtils.smoothstep(townDist, 0, 20);
-
-    // East harbor/outpost flat pad around (76, 0)
-    const dxOut = Math.max(0, Math.abs(x - 76) - 18);
-    const dzOut = Math.max(0, Math.abs(z) - 34);
-    const outBlend = 1 - THREE.MathUtils.smoothstep(Math.hypot(dxOut, dzOut), 0, 14);
-
-    // Road corridor leveling
-    const onHighway = Math.abs(z) < 9.5 && x > -76 && x < 96;
-    const highwayBlend = onHighway ? 1 - THREE.MathUtils.smoothstep(Math.abs(z), 5.5, 9.5) : 0;
-
-    // Natural hills outside flattened zones
-    const hillNoise = fbm2D((x + 400) * 0.011, (z + 400) * 0.011, 4, 2026);
-    const detailNoise = fbm2D((x + 200) * 0.045, (z + 200) * 0.045, 2, 3031);
-    let naturalH = (hillNoise - 0.36) * 24 + (detailNoise - 0.5) * 1.8 + 2.0;
-
-    // Scenic outer ridge ring beyond playable radius 118m
-    const radialDist = Math.hypot(x, z);
-    const ridgeMask = THREE.MathUtils.smoothstep(radialDist, 112, 158);
-    naturalH += ridgeMask * (14 + hillNoise * 16);
-
-    // South-East bay depression
-    if (x > 96 && z > 42) {
-      const bayT = THREE.MathUtils.smoothstep(Math.hypot(x - 96, z - 42), 0, 34);
-      naturalH = THREE.MathUtils.lerp(naturalH, -2.6, bayT * 0.85);
+    // 2. Grand Central Harbor Lake Basin (East of canal, z = 105..275)
+    let lakeCarve = 0;
+    if (z > 98 && z < 285 && x > 24 && x < 185) {
+      const lx = (x - 105) / 72;
+      const lz = (z - 190) / 82;
+      const r2 = lx * lx + lz * lz;
+      if (r2 < 1.15) {
+        const lt = 1 - THREE.MathUtils.smoothstep(Math.sqrt(r2), 0.72, 1.07);
+        lakeCarve = lt * 4.6;
+      }
     }
 
-    const flatWeight = Math.max(townBlend, outBlend * 0.92, highwayBlend * 0.9);
+    // 3. Metropolitan Basin Plateau (flat urban elevation y = 2.0 covering [-425, 425])
+    const dxUrban = Math.max(0, Math.abs(x) - 385);
+    const dzUrban = Math.max(0, Math.abs(z) - 385);
+    const urbanDist = Math.hypot(dxUrban, dzUrban);
+    const urbanBlend = 1 - THREE.MathUtils.smoothstep(urbanDist, 0, 75);
+
+    // Cardinal Countryside Highways stay smoothly leveled to y = 2.0
+    const onCardinalHwy =
+      (Math.abs(z) < 11.5 && Math.abs(x) < 605) ||
+      (Math.abs(x + 18) < 11.5 && Math.abs(z) < 605);
+    const highwayBlend = onCardinalHwy
+      ? 1 - THREE.MathUtils.smoothstep(Math.min(Math.abs(z), Math.abs(x + 18)), 6.5, 11.5)
+      : 0;
+
+    // Rolling Countryside Foothills & Outer Mountain Perimeter
+    const hillNoise = fbm2D((x + 800) * 0.0055, (z + 800) * 0.0055, 4, 2026);
+    const detailNoise = fbm2D((x + 300) * 0.028, (z + 300) * 0.028, 2, 3031);
+    let naturalH = (hillNoise - 0.34) * 32 + (detailNoise - 0.5) * 2.2 + 2.0;
+
+    const radialDist = Math.hypot(x, z);
+    const ridgeMask = THREE.MathUtils.smoothstep(radialDist, 470, 625);
+    naturalH += ridgeMask * (22 + hillNoise * 26);
+
+    // South-East Coastal Bay Depression
+    if (x > 390 && z > 220) {
+      const bayT = THREE.MathUtils.smoothstep(Math.hypot(x - 390, z - 220), 0, 140);
+      naturalH = THREE.MathUtils.lerp(naturalH, -3.4, bayT * 0.9);
+    }
+
+    const flatWeight = Math.max(urbanBlend, highwayBlend * 0.94);
     let h = THREE.MathUtils.lerp(naturalH, 2.0, flatWeight);
-    h -= canalCarve;
+
+    // Preserve tunnel underpass cutout along x = -150, z = 105..225
+    const tunnelDip = getTunnelDepth(x, z);
+    if (tunnelDip > 0.01) {
+      h = Math.min(h, ROAD_Y - tunnelDip);
+    }
+
+    // Carve Canal & Harbor Lake unless on a highway bridge corridor
+    const onCanalBridge =
+      Math.abs(z) < 9.5 ||
+      Math.abs(z + 150) < 9.5 ||
+      Math.abs(z + 265) < 9.5 ||
+      Math.abs(z - 310) < 9.5;
+    if (!onCanalBridge) {
+      h -= Math.max(canalCarve, lakeCarve);
+    } else if (canalCarve > 0) {
+      h -= canalCarve; // Bridge deck spans over water channel; terrain floor stays underwater
+    }
+
     return h;
   }
 
   public getNormalAt(x: number, z: number, out = new THREE.Vector3()): THREE.Vector3 {
-    const eps = 0.5;
+    const eps = 0.6;
     const hL = this.getHeightAt(x - eps, z);
     const hR = this.getHeightAt(x + eps, z);
     const hD = this.getHeightAt(x, z - eps);
@@ -107,10 +146,12 @@ export class TerrainSystem implements TerrainSampler {
 
     const pos = geom.attributes.position;
     const colors = new Float32Array(pos.count * 3);
-    const cGrass = new THREE.Color(0x558443);
-    const cDry = new THREE.Color(0x7c8b4a);
-    const cRock = new THREE.Color(0x6e737b);
-    const cSand = new THREE.Color(0xc2b280);
+    const cGrass = new THREE.Color(0x528041);
+    const cPark = new THREE.Color(0x4a8c4a);
+    const cDry = new THREE.Color(0x7a894a);
+    const cRock = new THREE.Color(0x697079);
+    const cSand = new THREE.Color(0xc4b586);
+    const cUrban = new THREE.Color(0x6b747d);
     const cTemp = new THREE.Color();
 
     for (let i = 0; i < pos.count; i++) {
@@ -119,17 +160,23 @@ export class TerrainSystem implements TerrainSampler {
       const wy = this.getHeightAt(wx, wz);
       pos.setY(i, wy);
 
-      // Compute slope & elevation coloring
-      const hDx = this.getHeightAt(wx + 0.8, wz) - wy;
-      const hDz = this.getHeightAt(wx, wz + 0.8) - wy;
-      const slope = Math.hypot(hDx, hDz) / 0.8;
+      const hDx = this.getHeightAt(wx + 1.0, wz) - wy;
+      const hDz = this.getHeightAt(wx, wz + 1.0) - wy;
+      const slope = Math.hypot(hDx, hDz);
 
-      if (wy < this.waterLevel + 0.85) {
+      if (wy < this.waterLevel + 0.8) {
         cTemp.copy(cSand);
-      } else if (slope > 0.55 || wy > 14.5) {
-        cTemp.copy(cRock).lerp(cDry, THREE.MathUtils.clamp(1 - (slope - 0.55), 0, 0.4));
+      } else if (slope > 0.52 || wy > 16.5) {
+        cTemp.copy(cRock).lerp(cDry, THREE.MathUtils.clamp(1 - (slope - 0.52), 0, 0.35));
+      } else if (Math.abs(wx) < 350 && Math.abs(wz) < 350 && !(wx > -100 && wx < 185 && wz > 85 && wz < 295)) {
+        // Subtle urban turf / earth under city blocks
+        const patch = fbm2D(wx * 0.04, wz * 0.04, 2, 505);
+        cTemp.copy(cUrban).lerp(cGrass, 0.35 + patch * 0.35);
+      } else if (wx > -110 && wx < 185 && wz > 85 && wz < 295) {
+        const patch = fbm2D(wx * 0.04, wz * 0.04, 2, 606);
+        cTemp.copy(cPark).lerp(cGrass, patch * 0.4);
       } else {
-        const patch = fbm2D(wx * 0.03, wz * 0.03, 2, 505);
+        const patch = fbm2D(wx * 0.02, wz * 0.02, 2, 505);
         cTemp.copy(cGrass).lerp(cDry, patch * 0.55);
       }
 
@@ -145,36 +192,56 @@ export class TerrainSystem implements TerrainSampler {
     return geom;
   }
 
+  private materializeChunk(entry: TerrainChunkEntry): void {
+    if (entry.lod) return;
+    const lod = new THREE.LOD();
+    lod.position.set(entry.cx, 0, entry.cz);
+
+    const highGeom = this.buildChunkGeometry(entry.cx, entry.cz, 24);
+    const highMesh = new THREE.Mesh(highGeom, this.material);
+    highMesh.receiveShadow = true;
+    lod.addLevel(highMesh, 0);
+
+    const medGeom = this.buildChunkGeometry(entry.cx, entry.cz, 8);
+    const medMesh = new THREE.Mesh(medGeom, this.material);
+    medMesh.receiveShadow = true;
+    lod.addLevel(medMesh, 190);
+
+    entry.lod = lod;
+    entry.active = true;
+    this.group.add(lod);
+  }
+
   public buildMeshes(): THREE.Group {
     const start = -this.halfSize + this.chunkSize * 0.5;
     for (let ix = 0; ix < this.chunkCount; ix++) {
       for (let iz = 0; iz < this.chunkCount; iz++) {
         const cx = start + ix * this.chunkSize;
         const cz = start + iz * this.chunkSize;
+        const entry: TerrainChunkEntry = {
+          ix,
+          iz,
+          cx,
+          cz,
+          lod: null,
+          active: false,
+        };
+        this.chunks.push(entry);
 
-        const lod = new THREE.LOD();
-        lod.position.set(cx, 0, cz);
-
-        const highGeom = this.buildChunkGeometry(cx, cz, 28);
-        const highMesh = new THREE.Mesh(highGeom, this.material);
-        highMesh.receiveShadow = true;
-        lod.addLevel(highMesh, 0);
-
-        const medGeom = this.buildChunkGeometry(cx, cz, 12);
-        const medMesh = new THREE.Mesh(medGeom, this.material);
-        medMesh.receiveShadow = true;
-        lod.addLevel(medMesh, 105);
-
-        this.lodChunks.push(lod);
-        this.group.add(lod);
+        // Immediately build the central 5x5 core (~640m x 640m) around spawn; stream outer ring dynamically
+        if (Math.hypot(cx, cz) < 340) {
+          this.materializeChunk(entry);
+        } else {
+          this.buildQueue.push(entry);
+        }
       }
     }
     return this.group;
   }
 
   public registerPhysics(physics: PhysicsWorld): void {
-    // Rapier heightfield expects column-major array of (nrows * ncols)
-    const grid = 96;
+    // 224x224 heightfield covering 1,280m world (~5.7m spacing — fast, compact, continuous collision)
+    const grid = 224;
     const heights = new Float32Array(grid * grid);
     const step = this.worldSize / (grid - 1);
 
@@ -188,9 +255,29 @@ export class TerrainSystem implements TerrainSampler {
     physics.addTerrainHeightfield(grid, grid, heights, this.worldSize, this.worldSize);
   }
 
-  public updateLOD(camera: THREE.Camera): void {
-    for (const lod of this.lodChunks) {
-      lod.update(camera);
+  public updateLOD(camera: THREE.Camera, focusPos?: THREE.Vector3): void {
+    // Stream 1 background outer terrain chunk per frame until all outer countryside ridges are built
+    if (this.buildQueue.length > 0) {
+      if (focusPos) {
+        this.buildQueue.sort(
+          (a, b) =>
+            Math.hypot(a.cx - focusPos.x, a.cz - focusPos.z) -
+            Math.hypot(b.cx - focusPos.x, b.cz - focusPos.z)
+        );
+      }
+      const next = this.buildQueue.shift();
+      if (next) this.materializeChunk(next);
+    }
+
+    for (const c of this.chunks) {
+      if (!c.lod) continue;
+      if (focusPos) {
+        const d = Math.hypot(c.cx - focusPos.x, c.cz - focusPos.z);
+        c.lod.visible = d < 680;
+      }
+      if (c.lod.visible) {
+        c.lod.update(camera);
+      }
     }
   }
 }

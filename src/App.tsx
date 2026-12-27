@@ -1,10 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import { Game } from './core/Game';
-import { GamePhase, GameSettings, HUDState } from './core/types';
+import {
+  CapturedPhoto,
+  CharacterCustomization,
+  GamePhase,
+  GameSettings,
+  HUDState,
+  PhotoModeSettings,
+} from './core/types';
+import { DEFAULT_PHOTO_SETTINGS } from './core/PhotoFilterShader';
+import { DEFAULT_MALE_CHARACTER } from './characters/CharacterPresets';
 import { SaveSystem } from './gameplay/SaveSystem';
 import { MainMenu } from './ui/MainMenu';
+import { CharacterSelectModal } from './ui/CharacterSelectModal';
 import { HUD } from './ui/HUD';
 import { ModalTab, SettingsModal } from './ui/Settings';
+import { MCPLabOverlay } from './ui/MCPLabOverlay';
+import { PhotoModePanel } from './ui/PhotoModePanel';
+import { getDistrictAt, NEXORA_DISTRICT_NAMES } from './world/CityBlueprint';
 
 const INITIAL_HUD: HUDState = {
   phase: 'loading',
@@ -37,6 +50,18 @@ const INITIAL_HUD: HUDState = {
   compressionCount: 0,
   causalityRewinds: 0,
   parallaxTarget: null,
+  discoveredLocations: [],
+  totalDiscoverableLocations: 10,
+  activeCityEvent: null,
+  droneScan: {
+    state: 'escort',
+    targetName: null,
+    targetCategory: null,
+    targetDistance: null,
+    scanHint: null,
+    progress: 0,
+    scannedCount: 0,
+  },
 };
 
 export default function App() {
@@ -71,11 +96,22 @@ export default function App() {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalTab, setModalTab] = useState<ModalTab>('missions');
   const [hasSave, setHasSave] = useState<boolean>(() => SaveSystem.hasSave());
+  const [characterProfile, setCharacterProfile] = useState<CharacterCustomization>(
+    () => SaveSystem.loadCharacterProfile() ?? { ...DEFAULT_MALE_CHARACTER }
+  );
+  const [photoSettings, setPhotoSettings] = useState<PhotoModeSettings>({ ...DEFAULT_PHOTO_SETTINGS });
+  const [capturedPhotos, setCapturedPhotos] = useState<CapturedPhoto[]>([]);
+  const [labOpen, setLabOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('lab') === 'mcp';
+  });
 
   useEffect(() => {
+    if (labOpen) return;
     const container = mountRef.current;
     if (!container) return;
 
+    setPhase('loading');
     const game = new Game(
       container,
       (nextHud) => setHud(nextHud),
@@ -84,9 +120,16 @@ export default function App() {
         if (nextPhase === 'paused') {
           setModalTab('missions');
           setModalOpen(true);
-        } else if (nextPhase === 'playing') {
+        } else if (nextPhase === 'playing' || nextPhase === 'photo') {
           setModalOpen(false);
         }
+      },
+      {
+        onSettings: (nextPhotoSettings) => setPhotoSettings(nextPhotoSettings),
+        onPhotos: (photos, nextPhotoSettings) => {
+          setCapturedPhotos(photos);
+          setPhotoSettings(nextPhotoSettings);
+        },
       }
     );
     gameRef.current = game;
@@ -98,7 +141,7 @@ export default function App() {
       game.dispose();
       gameRef.current = null;
     };
-  }, []);
+  }, [labOpen]);
 
   const handleUpdateSettings = (next: GameSettings) => {
     setSettings(next);
@@ -129,31 +172,56 @@ export default function App() {
       <div ref={mountRef} className="absolute inset-0 w-full h-full" />
 
       {/* Loading Screen */}
-      {phase === 'loading' && (
+      {!labOpen && phase === 'loading' && (
         <div className="fixed inset-0 z-40 flex flex-col items-center justify-center bg-slate-950 text-slate-100 p-6">
           <div className="font-display font-bold text-3xl tracking-widest text-cyan-400 mb-3">
-            PARALLAX
+            WEBCITY
           </div>
           <div className="text-xs font-mono-tabular text-slate-400">
-            Generating modern city, Impossible Building, physics grid &amp; reality shaders...
+            NEXORA CITY · Loading open-world districts, elevated skyways &amp; reality shaders...
           </div>
         </div>
       )}
 
       {/* Main Title Screen */}
-      {phase === 'menu' && !modalOpen && (
+      {!labOpen && phase === 'menu' && !modalOpen && (
         <MainMenu
           hasSavedGame={hasSave}
+          selectedGender={characterProfile.gender}
           onStartNew={() => {
-            gameRef.current?.startNewGame();
+            gameRef.current?.setPhase('character_select');
           }}
           onContinue={handleLoadCheckpoint}
+          onOpenCharacterSelect={() => {
+            gameRef.current?.setPhase('character_select');
+          }}
           onOpenSettings={() => {
             setModalTab('graphics');
             setModalOpen(true);
           }}
+          onOpenMcpLab={() => setLabOpen(true)}
         />
       )}
+
+      {/* Interactive 3D Character Selection & Customization Studio */}
+      {!labOpen && phase === 'character_select' && (
+        <CharacterSelectModal
+          initialProfile={characterProfile}
+          onConfirmCharacter={(next) => {
+            setCharacterProfile(next);
+            gameRef.current?.setCharacterCustomization(next, true);
+          }}
+          onEnterWorld={(next) => {
+            setCharacterProfile(next);
+            gameRef.current?.enterWorldFromCharacterSelect(next);
+          }}
+          onBack={() => {
+            gameRef.current?.setPhase('menu');
+          }}
+        />
+      )}
+
+      {labOpen && <MCPLabOverlay onExit={() => setLabOpen(false)} />}
 
       {/* Active Gameplay HUD */}
       {(phase === 'playing' || (phase === 'paused' && !modalOpen)) && (
@@ -180,11 +248,32 @@ export default function App() {
           onTriggerReality={() => gameRef.current?.triggerRealityEdit()}
           onResetGravity={() => gameRef.current?.resetGravity()}
           onToggleCamera={() => gameRef.current?.triggerTouchButton('camera')}
+          onOpenPhotoMode={() => gameRef.current?.enterPhotoMode()}
+          onTriggerDroneScan={() => gameRef.current?.triggerDroneScan()}
           onAdvanceDialogue={() => gameRef.current?.advanceDialogue()}
           onCloseDialogue={() => gameRef.current?.closeDialogue()}
           onTouchJoystick={(x, y) => gameRef.current?.setTouchJoystick(x, y)}
           onTouchButton={(btn) => gameRef.current?.triggerTouchButton(btn)}
           onTouchLook={(dx, dy) => gameRef.current?.addTouchLookDelta(dx, dy)}
+        />
+      )}
+
+      {/* Photo Mode Studio Overlay */}
+      {!labOpen && phase === 'photo' && (
+        <PhotoModePanel
+          settings={photoSettings}
+          photos={capturedPhotos}
+          districtLabel={NEXORA_DISTRICT_NAMES[getDistrictAt(hud.playerPos.x, hud.playerPos.z)]}
+          onChangeSettings={(next) => gameRef.current?.updatePhotoSettings(next)}
+          onAutofocusSubject={() => gameRef.current?.autofocusSubject() ?? photoSettings.focusDistance}
+          onAutofocusPoint={(cx, cy) => gameRef.current?.autofocusAtScreenPoint(cx, cy) ?? null}
+          onTouchLook={(dx, dy) => gameRef.current?.addTouchLookDelta(dx, dy)}
+          onResetCamera={() => gameRef.current?.resetPhotoCamera()}
+          onCapture={() =>
+            gameRef.current?.capturePhoto(NEXORA_DISTRICT_NAMES[getDistrictAt(hud.playerPos.x, hud.playerPos.z)])
+          }
+          onDeletePhoto={(id) => gameRef.current?.deleteCapturedPhoto(id)}
+          onExit={() => gameRef.current?.exitPhotoMode()}
         />
       )}
 

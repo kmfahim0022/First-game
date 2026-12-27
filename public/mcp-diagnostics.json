@@ -1,0 +1,567 @@
+{
+  "generatedAt": "2026-12-27T13:38:46.375Z",
+  "configPath": ".gemini/settings.json",
+  "summary": {
+    "serversTotal": 8,
+    "serversConnected": 8,
+    "totalTools": 99,
+    "proceduralPolicy": "100% Three.js BufferGeometry (GLB/GLTF/FBX/OBJ/STL prohibited)"
+  },
+  "servers": [
+    {
+      "name": "three-live",
+      "transport": "stdio",
+      "command": "npx -y -p three-live three-live-cli --limits-profile web mcp",
+      "description": "Google Three-Live MCP (validation, 60Hz sim, headless render, spatial measurement; use procedural JS scenes only)",
+      "latencyMs": 3657,
+      "status": "connected",
+      "serverInfo": {
+        "name": "three-live-mcp",
+        "version": "2.0.1"
+      },
+      "toolCount": 12,
+      "tools": [
+        {
+          "name": "three_live_validate",
+          "description": "Validate a Three.js script (.js), HTML document (<three-live>/<xr-live>), or .glb binary and run the 3D spatial, camera frustum, grounding, AABB collision, lighting, and 3D/XR accessibility linter (TL100-TL606)."
+        },
+        {
+          "name": "three_live_render",
+          "description": "Render a Three.js script, HTML document, or .glb headlessly (zero GPU required) into a 4-up orthographic/camera contact sheet PNG (CAMERA, FRONT +Z, TOP +Y FRUSTUM, ISO 45 deg), single viewport PNG, or temporal filmstrip / 360-degree turntable GIF. Returns the base64 image directly to vision-capable agents along with spatial diagnostics. Pass `reference` (a photo, product shot, mockup, sketch, or blueprint as a PNG/JPEG path or data URI) to get a REFERENCE | RENDER | OVERLAY | SILHOUETTE DIFF comparison sheet rendered at the reference's aspect ratio, plus silhouette IoU, aspect-ratio error, and guidance for matching its proportions."
+        },
+        {
+          "name": "three_live_convert",
+          "description": "Compile a Three.js script, HTML document, or .glb into a binary glTF 2.0 (.glb) or Apple 64-byte-aligned Universal Scene Description (.usdz) asset for Android (Filament / Jetpack XR SceneCore), iOS/visionOS (RealityKit / Quick Look), and Web."
+        },
+        {
+          "name": "three_live_sim",
+          "description": "Simulate interactive KHR_interactivity behavior graphs, orbit/explode traits, and 60 Hz xr-live-sim rigid-body physics, mechanical joints (hinge, slider, spring, ball), character controllers, steering agents, hit zones, and objectives deterministically at 60 Hz."
+        },
+        {
+          "name": "three_live_link",
+          "description": "Validate a Three.js scene script and return a web playground link that opens it on any desktop or phone browser (with View in AR on iPhone and Android). The scene rides in the URL fragment (raw DEFLATE + base64url), so nothing is uploaded. Optionally returns the link as a QR code (terminal text and SVG) for the user to scan with a phone. Fails, listing the errors, when the scene does not compile."
+        },
+        {
+          "name": "three_live_gym_reset",
+          "description": "Start a closed-loop agent gym episode: compile a scene with userData.xr traits (character controllers, objectives, hit zones, agents, joints, physics) and return a `sessionId` plus the t = 0 observation (body positions, health, score, scenario state). Then call three_live_gym_step repeatedly to act, observe, and react, like a reinforcement-learning environment. The simulation is deterministic at 60 Hz."
+        },
+        {
+          "name": "three_live_gym_step",
+          "description": "Advance a gym episode: apply actions now (or `at` seconds into the step), simulate `ticks` 60 Hz ticks, and return the new observation with `reward` (score gained this step), `events`, `audioCues`, and `newObjectives` fired during the step, and `done` when the scenario reaches victory or defeat or the episode hits its 120 s / 240-step limit. moveCharacter actions last the whole step unless `duration` is given."
+        },
+        {
+          "name": "three_live_gym_close",
+          "description": "End a gym episode and free its session (sessions are also evicted, oldest first, beyond 16)."
+        },
+        {
+          "name": "three_live_from_image",
+          "description": "Reconstruct a Three.js scene script from a reference image (local PNG/JPEG/WebP file path, `data:image/...;base64` URI, or `https://` URL) using a multimodal Chat Completions endpoint, with automatic sandbox + spatial linter (`TL100-TL502`) repair, optional closed-loop 50/50 overlay + 4-up visual refinement (`visualTurns`: 0..5), and optional metric spatial priors (`AISpatialPriors`). Also returns a rendered `REFERENCE | RENDER | OVERLAY | SILHOUETTE DIFF` comparison sheet (or 4-up contact sheet) when `includeContactSheet` is true."
+        },
+        {
+          "name": "three_live_bake_textures",
+          "description": "Generate the AI textures a scene asks for (`mesh.userData.xr = { material: { preset, prompt, size: 256 | 512 | 1024, seed } }`) through an OpenAI-compatible Images endpoint and save them in a texture pack. Use it last, after geometry and presets look right: it needs a configured image endpoint and costs money per texture. Returns a preset-vs-AI comparison image and the bake report. Pass the pack to `three_live_render` / `three_live_convert` (`texturePack` / `texturePackPath`) and ship it with the scene (`<three-live texture-pack=...>`)."
+        },
+        {
+          "name": "three_live_list_assets",
+          "description": "List approved GLB assets available in the operator-configured `--asset-dir` (or `THREE_LIVE_ASSET_DIR`) catalog, including metric dimensions (`size`, `boundsMin`, `boundsMax`), triangle/mesh/node counts, PBR material names (for `materialOverrides`), `KHR_materials_variants` names (for `variant`), and optional `catalog.json` metadata. Attach discovered assets to proxy meshes via `node.userData.asset = { id, fit, anchor, variant, materialOverrides }`; `three_live_validate`, `three_live_render`, and `three_live_convert` resolve them automatically. Read-only; returns `{ configured: false, assets: [] }` when no asset directory is enabled."
+        },
+        {
+          "name": "three_live_measure",
+          "description": "Measure world-space node-to-node spatial relationships in a Three.js script (.js), HTML page (.html), or binary glTF (.glb, including KHR_mesh_quantization and EXT_meshopt_compression). Returns exact world AABBs, grounding (offset from y=0 and nearest support below with triangle refinement), signed per-axis AABB gaps, head/bottom/center-Y datum alignment, and exact BVH-accelerated 3D triangle-to-triangle minimum surface clearance. Modes: `from`+`to` (pair), `pairs` (batch up to 64 pairs), `from` with optional `nearest` (single node + top-K nearest named nodes), or omit both / `listNodes: true` (all geometry-bearing nodes)."
+        }
+      ]
+    },
+    {
+      "name": "context7",
+      "transport": "http",
+      "endpoint": "https://mcp.context7.com/mcp",
+      "description": "Upstash Context7 MCP for up-to-date /mrdoob/three.js documentation and examples",
+      "latencyMs": 1594,
+      "status": "connected",
+      "serverInfo": {
+        "name": "Context7",
+        "title": "Context7",
+        "version": "4.9.20",
+        "websiteUrl": "https://context7.com",
+        "description": "Context7 provides up-to-date documentation and code examples for libraries and frameworks.",
+        "icons": [
+          {
+            "src": "https://context7.com/context7-icon-green.svg",
+            "mimeType": "image/svg+xml",
+            "sizes": [
+              "any"
+            ]
+          },
+          {
+            "src": "https://context7.com/context7-icon-green.png",
+            "mimeType": "image/png",
+            "sizes": [
+              "512x512"
+            ]
+          }
+        ]
+      },
+      "toolCount": 2,
+      "tools": [
+        {
+          "name": "resolve-library-id",
+          "description": "Call this first for a question about a library, SDK, API, or CLI tool, unless the user pasted its docs. Returns library IDs.\n\nYou MUST call this function before 'Query Documentation' tool to obtain a valid Context7-compatible library ID UNLESS the user explicitly provides a library ID in the format '/org/project' or '/org/project/version' in their query.\n\nEach result includes:\n- Library ID: Context7-compatible identifier (format: /org/project)\n- Name: Library or package name\n- Description: Short summary\n- Code Snippets: Number of available code examples\n- Source Reputation: Authority indicator (High, Medium, Low, or Unknown)\n- Benchmark Score: Quality indicator (100 is the highest score)\n\nFor best results, select libraries based on name match, source reputation, snippet coverage, benchmark score, and relevance to your use case.\n\nSelection Process:\n1. Analyze the query to understand what library/package the user is looking for\n2. Return the most relevant match based on:\n- Name similarity to the query (exact matches prioritized)\n- Description relevance to the query's intent\n- Documentation coverage (prioritize libraries with higher Code Snippet counts)\n- Source reputation (consider libraries with High or Medium reputation more authoritative)\n- Benchmark Score: Quality indicator (100 is the highest score)\n\nResponse Format:\n- Return the selected library ID in a clearly marked section\n- Provide a brief explanation for why this library was chosen\n- If multiple good matches exist, acknowledge this but proceed with the most relevant one\n- If no good matches exist, clearly state this and suggest query refinements\n\nFor ambiguous queries, request clarification before proceeding with a best-guess match.\n\nIMPORTANT: Do not call this tool more than 3 times per question. If you cannot find what you need after 3 calls, use the best result you have."
+        },
+        {
+          "name": "query-docs",
+          "description": "Use this whenever you write code that uses a library, framework, SDK, API, CLI tool, or cloud service, or answer a question about one, even when you are confident: your training data can be out of date. Skip it for general concepts, edits that use only the library APIs already in the user's code, and docs the user pasted. Retrieves up-to-date documentation and code examples from Context7.\n\nYou must call 'Resolve Context7 Library ID' tool first to obtain the exact Context7-compatible library ID required to use this tool, UNLESS the user explicitly provides a library ID in the format '/org/project' or '/org/project/version' in their query.\n\nDo not call this tool more than 3 times per question.\n\nIf you know the programming language the user is working in, pass it as `language` so the results match their setup.\n\nIf the user's project or question names a version of the library (package.json, a lockfile, \"Next.js 14\"), pass it as `version`. Context7 serves that version's documentation, or the closest version it has, and says which one it served."
+        }
+      ]
+    },
+    {
+      "name": "threejs-devtools",
+      "transport": "stdio",
+      "command": "npx -y threejs-devtools-mcp",
+      "description": "Three.js live browser DevTools bridge (69 scene, shader, material, light, and performance inspection tools)",
+      "latencyMs": 4962,
+      "status": "connected",
+      "serverInfo": {
+        "name": "threejs-devtools-mcp",
+        "version": "0.5.0"
+      },
+      "toolCount": 69,
+      "tools": [
+        {
+          "name": "scene_tree",
+          "description": "[INSPECT] Read-only.\nScene hierarchy. Compact text tree by default (~2KB); compact=false for full JSON with positions/geometry."
+        },
+        {
+          "name": "object_details",
+          "description": "[INSPECT] Read-only.\nDetailed info about one object by name, uuid, or dot path."
+        },
+        {
+          "name": "find_objects",
+          "description": "[INSPECT] Read-only.\nSearch objects by type, material, visibility, name pattern, or custom property."
+        },
+        {
+          "name": "raycast",
+          "description": "[INSPECT] Read-only.\nCast a ray from the camera through screen coordinates and return hit objects."
+        },
+        {
+          "name": "click_inspect",
+          "description": "[INSPECT] Read-only.\nClick-to-inspect: the cursor becomes a crosshair — tell the user to click an object in the 3D view. Returns that object."
+        },
+        {
+          "name": "scene_diff",
+          "description": "[INSPECT] Read-only.\nCompare scene state over time: first call saves a snapshot, next call lists added/removed/modified objects."
+        },
+        {
+          "name": "layer_details",
+          "description": "[INSPECT] Read-only.\nCamera layer mask and objects with non-default layers."
+        },
+        {
+          "name": "set_object_transform",
+          "description": "[LIVE PREVIEW] Changes the scene in the browser only — NOT saved to source code, lost on reload. Recorded in pending_changes (→ code edits) and undoable with revert_changes.\nSet position, rotation, scale, or visibility of an object."
+        },
+        {
+          "name": "set_layers",
+          "description": "[LIVE PREVIEW] Changes the scene in the browser only — NOT saved to source code, lost on reload. Recorded in pending_changes (→ code edits) and undoable with revert_changes.\nSet layers on an object or the camera."
+        },
+        {
+          "name": "material_list",
+          "description": "[INSPECT] Read-only.\nAll materials in the scene with type, color, transparency."
+        },
+        {
+          "name": "material_details",
+          "description": "[INSPECT] Read-only.\nFull material properties: colors, PBR/physical params, maps, uniforms, defines, NodeMaterial (TSL) slots."
+        },
+        {
+          "name": "shader_list",
+          "description": "[INSPECT] Read-only.\nCompiled shader programs with their materials (WebGL)."
+        },
+        {
+          "name": "shader_source",
+          "description": "[INSPECT] Read-only.\nVertex/fragment GLSL source and uniforms of a material. NodeMaterial (TSL) has no GLSL — use material_details."
+        },
+        {
+          "name": "texture_list",
+          "description": "[INSPECT] Read-only.\nAll textures: size, format, wrap, filter settings."
+        },
+        {
+          "name": "texture_details",
+          "description": "[INSPECT] Read-only.\nDetailed info about one texture."
+        },
+        {
+          "name": "texture_preview",
+          "description": "[INSPECT] Read-only.\nShow a texture as a PNG image. Use texture_list to find names/UUIDs."
+        },
+        {
+          "name": "set_material_property",
+          "description": "[LIVE PREVIEW] Changes the scene in the browser only — NOT saved to source code, lost on reload. Recorded in pending_changes (→ code edits) and undoable with revert_changes.\nSet a material property. Accepts the material name or the name of a mesh that uses it."
+        },
+        {
+          "name": "set_uniform",
+          "description": "[LIVE PREVIEW] Changes the scene in the browser only — NOT saved to source code, lost on reload. Recorded in pending_changes (→ code edits) and undoable with revert_changes.\nSet a ShaderMaterial uniform."
+        },
+        {
+          "name": "set_texture",
+          "description": "[LIVE PREVIEW] Changes the scene in the browser only — NOT saved to source code, lost on reload. Recorded in pending_changes (→ code edits) and undoable with revert_changes.\nChange texture sampling and transform: wrap, filter, anisotropy, repeat, offset, rotation, colorSpace."
+        },
+        {
+          "name": "shadow_details",
+          "description": "[INSPECT] Read-only.\nShadow maps: global settings, per-light bias/mapSize/camera frustum, casters and receivers."
+        },
+        {
+          "name": "scene_background",
+          "description": "[INSPECT] Read-only.\nScene background, environment map (IBL), backgroundBlurriness/Intensity, color management."
+        },
+        {
+          "name": "env_map_details",
+          "description": "[INSPECT] Read-only.\nEnvironment maps: scene.environment, scene.background, per-material envMap."
+        },
+        {
+          "name": "fog_details",
+          "description": "[INSPECT] Read-only.\nScene fog: type (Fog/FogExp2), color, near/far or density."
+        },
+        {
+          "name": "set_light",
+          "description": "[LIVE PREVIEW] Changes the scene in the browser only — NOT saved to source code, lost on reload. Recorded in pending_changes (→ code edits) and undoable with revert_changes.\nChange a light: color, intensity, position, castShadow, groundColor (HemisphereLight)."
+        },
+        {
+          "name": "set_shadow",
+          "description": "[LIVE PREVIEW] Changes the scene in the browser only — NOT saved to source code, lost on reload. Recorded in pending_changes (→ code edits) and undoable with revert_changes.\nChange shadow casting/receiving on any object, and bias/mapSize/shadow camera on lights."
+        },
+        {
+          "name": "set_fog",
+          "description": "[LIVE PREVIEW] Changes the scene in the browser only — NOT saved to source code, lost on reload. Recorded in pending_changes (→ code edits) and undoable with revert_changes.\nChange scene fog (color, near/far or density) and the background color."
+        },
+        {
+          "name": "camera_details",
+          "description": "[INSPECT] Read-only.\nActive camera: type, position, FOV, near/far, aspect."
+        },
+        {
+          "name": "renderer_info",
+          "description": "[INSPECT] Read-only.\nRenderer stats and backend (WebGL / WebGPU): draw calls, triangles, memory, capabilities."
+        },
+        {
+          "name": "renderer_settings",
+          "description": "[INSPECT] Read-only.\nRenderer configuration: toneMapping, exposure, colorSpace, shadowMap, pixelRatio."
+        },
+        {
+          "name": "clipping_details",
+          "description": "[INSPECT] Read-only.\nClipping planes: renderer global, per-material, ClippingGroup objects."
+        },
+        {
+          "name": "postprocessing_list",
+          "description": "[INSPECT] Read-only.\nEffectComposer passes: render passes, shader passes, effects (bloom, SSAO, …)."
+        },
+        {
+          "name": "set_camera",
+          "description": "[LIVE PREVIEW] Changes the scene in the browser only — NOT saved to source code, lost on reload. Recorded in pending_changes (→ code edits) and undoable with revert_changes.\nChange the active camera: position, rotation, FOV, near/far, zoom, ortho bounds."
+        },
+        {
+          "name": "set_renderer",
+          "description": "[LIVE PREVIEW] Changes the scene in the browser only — NOT saved to source code, lost on reload. Recorded in pending_changes (→ code edits) and undoable with revert_changes.\nChange renderer settings: tone mapping, exposure, color space, pixel ratio, shadows."
+        },
+        {
+          "name": "set_clipping",
+          "description": "[LIVE PREVIEW] Changes the scene in the browser only — NOT saved to source code, lost on reload. Recorded in pending_changes (→ code edits) and undoable with revert_changes.\nChange clipping planes on the renderer (global) or a material."
+        },
+        {
+          "name": "set_postprocessing",
+          "description": "[LIVE PREVIEW] Changes the scene in the browser only — NOT saved to source code, lost on reload. Recorded in pending_changes (→ code edits) and undoable with revert_changes.\nEnable/disable passes, set pass uniforms or effect parameters. Without a pass, lists passes."
+        },
+        {
+          "name": "geometry_details",
+          "description": "[INSPECT] Read-only.\nGeometry of a mesh: vertices, attributes, index, bounding box, morph attributes."
+        },
+        {
+          "name": "instanced_mesh_details",
+          "description": "[INSPECT] Read-only.\nInstancedMesh: count, capacity, sample transforms, instance colors and custom attributes."
+        },
+        {
+          "name": "batched_mesh_details",
+          "description": "[INSPECT] Read-only.\nBatchedMesh: geometry counts, draw ranges, instance visibility. Lists all if no name/uuid."
+        },
+        {
+          "name": "morph_targets",
+          "description": "[INSPECT] Read-only.\nMeshes with morph targets: target names and current influences."
+        },
+        {
+          "name": "skeleton_details",
+          "description": "[INSPECT] Read-only.\nSkeletons and bones of SkinnedMesh objects."
+        },
+        {
+          "name": "animation_details",
+          "description": "[INSPECT] Read-only.\nAnimationMixers with their actions, clips, weights and playback state."
+        },
+        {
+          "name": "set_instanced_mesh",
+          "description": "[LIVE PREVIEW] Changes the scene in the browser only — NOT saved to source code, lost on reload. Recorded in pending_changes (→ code edits) and undoable with revert_changes.\nChange InstancedMesh count, visibility, frustumCulled."
+        },
+        {
+          "name": "set_morph_target",
+          "description": "[LIVE PREVIEW] Changes the scene in the browser only — NOT saved to source code, lost on reload. Recorded in pending_changes (→ code edits) and undoable with revert_changes.\nSet a morph target influence."
+        },
+        {
+          "name": "set_animation",
+          "description": "[LIVE PREVIEW] Changes the scene in the browser only — NOT saved to source code, lost on reload. Recorded in pending_changes (→ code edits) and undoable with revert_changes.\nControl playback: mixer timeScale/time, action play/stop/pause/weight by clip name."
+        },
+        {
+          "name": "web_audit",
+          "description": "[INSPECT] Read-only.\nWebsite health check: pixel ratio, canvas resize, idle/off-screen rendering, antialias cost, oversized or uncompressed textures, shadow cost, color space, draw calls. Each finding has a concrete fix."
+        },
+        {
+          "name": "performance_snapshot",
+          "description": "[INSPECT] Read-only.\nDraw calls, triangles, instanced meshes, object counts by type."
+        },
+        {
+          "name": "perf_monitor",
+          "description": "[INSPECT] Read-only.\nRecord FPS and frame times for N seconds: avg/min/max, percentiles, spikes, jank."
+        },
+        {
+          "name": "draw_call_breakdown",
+          "description": "[INSPECT] Read-only.\nPer-object draw call and triangle cost, sorted by cost. Flags multi-material objects and hidden geometry."
+        },
+        {
+          "name": "memory_stats",
+          "description": "[INSPECT] Read-only.\nGPU memory: geometry buffers, texture VRAM, instance data, top textures by size."
+        },
+        {
+          "name": "dispose_check",
+          "description": "[INSPECT] Read-only.\nLeak detection: geometries/textures tracked by the renderer but no longer in the scene."
+        },
+        {
+          "name": "console_capture",
+          "description": "[INSPECT] Read-only.\nRecent browser console output (log/warn/error)."
+        },
+        {
+          "name": "toggle_overlay",
+          "description": "[DEBUG VISUAL] Temporary visual aid in the browser. Nothing to put in code.\nIn-browser inspector panel: live FPS, draw calls, scene tree, materials, lights. Clicking a tree item highlights it."
+        },
+        {
+          "name": "overlay_selected",
+          "description": "[INSPECT] Read-only.\nEverything about the object the user selected in the overlay: materials, geometry, transforms, textures, uniforms, shadows."
+        },
+        {
+          "name": "highlight_object",
+          "description": "[DEBUG VISUAL] Temporary visual aid in the browser. Nothing to put in code.\nHighlight an object with wireframe, or toggle its visibility, to point it out."
+        },
+        {
+          "name": "toggle_wireframe",
+          "description": "[DEBUG VISUAL] Temporary visual aid in the browser. Nothing to put in code.\nWireframe on all materials or one object."
+        },
+        {
+          "name": "bounding_boxes",
+          "description": "[DEBUG VISUAL] Temporary visual aid in the browser. Nothing to put in code.\nShow/hide bounding boxes — debug frustum culling and object bounds."
+        },
+        {
+          "name": "add_helper",
+          "description": "[DEBUG VISUAL] Temporary visual aid in the browser. Nothing to put in code.\nAdd a debug helper to an object: box, axes, skeleton, arrow, grid, camera frustum, light helpers, plane."
+        },
+        {
+          "name": "remove_helper",
+          "description": "[DEBUG VISUAL] Temporary visual aid in the browser. Nothing to put in code.\nRemove a helper added with add_helper."
+        },
+        {
+          "name": "run_js",
+          "description": "[DEBUG VISUAL] Temporary visual aid in the browser. Nothing to put in code.\nRun JavaScript in the page with scene, renderer, camera, gl in scope; `return` a value to get it back. Changes made here are NOT recorded in pending_changes — prefer the set_* tools for anything the user may want to keep."
+        },
+        {
+          "name": "take_screenshot",
+          "description": "[INSPECT] Read-only.\nScreenshot of the current scene (also saved as PNG in screenshots/)."
+        },
+        {
+          "name": "annotated_screenshot",
+          "description": "[INSPECT] Read-only.\nScreenshot with object names drawn at their screen positions ([M]esh, [L]ight, [G]roup, [C]amera). Best for understanding layout."
+        },
+        {
+          "name": "capture_frames",
+          "description": "[INSPECT] Read-only.\nRecord a frame sequence for a video. Time is virtualised, so frames are exactly 1/fps apart and smooth even if rendering is slow. Saves numbered images to screenshots/sequence-<time>/ and returns an ffmpeg command."
+        },
+        {
+          "name": "scene_export",
+          "description": "[INSPECT] Read-only.\nExport the scene or one object as GLB/glTF into screenshots/. Needs GLTFExporter in the app (the error explains setup)."
+        },
+        {
+          "name": "pending_changes",
+          "description": "[FOR CODE] Output is meant to be written into the project source files.\nEverything changed with live-preview tools since the last clear: before → after per property, plus ready-to-paste code (vanilla Three.js and/or React Three Fiber) and where to find each target. Use it to persist a preview into source; call again with clear=true once the code is updated."
+        },
+        {
+          "name": "revert_changes",
+          "description": "[LIVE PREVIEW] Changes the scene in the browser only — NOT saved to source code, lost on reload. Recorded in pending_changes (→ code edits) and undoable with revert_changes.\nUndo live-preview changes in the browser (all, or selected ids from pending_changes), newest first."
+        },
+        {
+          "name": "gltf_to_r3f",
+          "description": "[FOR CODE] Output is meant to be written into the project source files.\nConvert a GLB/glTF file into a React Three Fiber component (like gltfjsx)."
+        },
+        {
+          "name": "bridge_status",
+          "description": "[CONNECTION] Configures the devtools server.\nBridge connection, proxy target, and how to attach Playwright to the same browser."
+        },
+        {
+          "name": "set_dev_port",
+          "description": "[CONNECTION] Configures the devtools server.\nPoint the proxy at another local dev server port."
+        },
+        {
+          "name": "set_dev_url",
+          "description": "[CONNECTION] Configures the devtools server.\nInspect a remote Three.js app by URL. Source code changes are not possible in remote mode."
+        }
+      ]
+    },
+    {
+      "name": "shaderbase",
+      "transport": "http",
+      "endpoint": "https://mcp.shaderbase.com/mcp",
+      "description": "ShaderBase remote GLSL shader registry MCP (search_shaders, get_shader)",
+      "latencyMs": 604,
+      "status": "connected",
+      "serverInfo": {
+        "name": "shaderbase",
+        "version": "0.1.0"
+      },
+      "toolCount": 2,
+      "tools": [
+        {
+          "name": "search_shaders",
+          "description": "Search the ShaderBase registry for Three.js shaders by query, category, pipeline, environment, or tags. Returns matching shaders with metadata including name, summary, tags, category, pipeline, and uniform signatures."
+        },
+        {
+          "name": "get_shader",
+          "description": "Get full shader details including GLSL source code and integration recipe, ready to copy into a Three.js or React Three Fiber project. Returns vertex shader, fragment shader, uniforms, and recipe code."
+        }
+      ]
+    },
+    {
+      "name": "parallax-three-docs",
+      "transport": "stdio",
+      "command": "node mcp/servers/three-docs-mcp.mjs",
+      "description": "Offline-capable local Three.js (node_modules/three) and PARALLAX module reference indexer",
+      "latencyMs": 2188,
+      "status": "connected",
+      "serverInfo": {
+        "name": "parallax-three-docs",
+        "version": "1.0.0"
+      },
+      "toolCount": 4,
+      "tools": [
+        {
+          "name": "search_three_api",
+          "description": "Search the locally installed Three.js source tree (src/ & examples/jsm/) for classes, geometries, shaders, or controls."
+        },
+        {
+          "name": "read_three_source",
+          "description": "Read lines from a verified file inside node_modules/three (e.g. examples/jsm/environments/RoomEnvironment.js)."
+        },
+        {
+          "name": "list_three_examples",
+          "description": "List Three.js JSM example modules by category (controls, environments, geometries, postprocessing, shaders, utils)."
+        },
+        {
+          "name": "list_parallax_architecture",
+          "description": "List existing PARALLAX procedural modeling, shader, world, and gameplay TypeScript modules for reference without modifying them."
+        }
+      ],
+      "smokeTest": {
+        "tool": "search_three_api",
+        "ok": true,
+        "outputPreview": "{\n  \"threeVersion\": \"0.188.0\",\n  \"query\": \"RoomEnvironment\",\n  \"scope\": \"examples\",\n  \"count\": 1,\n  \"matches\": [\n    \"examples/jsm/environments/RoomEnvironment.js\"\n  ]\n}"
+      }
+    },
+    {
+      "name": "parallax-procedural-geometry",
+      "transport": "stdio",
+      "command": "node mcp/servers/procedural-geometry-mcp.mjs",
+      "description": "100% procedural Three.js BufferGeometry generator, attribute checker, and format-ban validator",
+      "latencyMs": 2162,
+      "status": "connected",
+      "serverInfo": {
+        "name": "parallax-procedural-geometry",
+        "version": "1.0.0"
+      },
+      "toolCount": 4,
+      "tools": [
+        {
+          "name": "list_procedural_presets",
+          "description": "List all 100% procedural Three.js BufferGeometry presets (zero external GLB/GLTF/OBJ/FBX/STL models)."
+        },
+        {
+          "name": "generate_procedural_geometry",
+          "description": "Generate verified indexed Three.js BufferGeometry attributes and TypeScript/ESM code for a procedural preset."
+        },
+        {
+          "name": "validate_procedural_geometry_code",
+          "description": "Audit Three.js geometry source code for forbidden external asset imports (GLB/GLTF/FBX/OBJ/STL) and BufferGeometry attribute completeness."
+        },
+        {
+          "name": "write_procedural_module",
+          "description": "Write a generated procedural Three.js module under src/modeling/generated/. Requires confirmDestructive: true before overwriting existing files."
+        }
+      ],
+      "smokeTest": {
+        "tool": "generate_procedural_geometry",
+        "ok": true,
+        "outputPreview": "{\n  \"preset\": \"hyperbolic_portal_arch\",\n  \"attributes\": {\n    \"positionCount\": 561,\n    \"normalCount\": 561,\n    \"uvCount\": 561,\n    \"indexCount\": 3072,\n    \"triangleCount\": 1024\n  },\n  \"codeSnippet\": \"export function createHyperbolicPortalGeometry(THREE) {\\n  const geo = new THREE.BufferGeometry();\\n  const R = 3.2, r "
+      }
+    },
+    {
+      "name": "parallax-glsl-shader",
+      "transport": "stdio",
+      "command": "node mcp/servers/glsl-shader-mcp.mjs",
+      "description": "Compiler-backed glslx GLSL validator, Three.js ShaderChunk inspector, and procedural shader generator",
+      "latencyMs": 2201,
+      "status": "connected",
+      "serverInfo": {
+        "name": "parallax-glsl-shader",
+        "version": "1.0.0"
+      },
+      "toolCount": 3,
+      "tools": [
+        {
+          "name": "validate_glsl_shader",
+          "description": "Compile and type-check a GLSL vertex or fragment shader using the glslx compiler."
+        },
+        {
+          "name": "inspect_three_shader_chunk",
+          "description": "Inspect real Three.js ShaderChunk or ShaderLib GLSL files directly from installed node_modules/three."
+        },
+        {
+          "name": "generate_procedural_shader",
+          "description": "Generate a glslx-verified procedural Three.js ShaderMaterial template (vertex + fragment)."
+        }
+      ],
+      "smokeTest": {
+        "tool": "validate_glsl_shader",
+        "ok": true,
+        "outputPreview": "{\n  \"valid\": true,\n  \"stage\": \"fragment\",\n  \"compiler\": \"glslx\",\n  \"diagnostics\": \"No errors or warnings.\",\n  \"hasMain\": true\n}"
+      }
+    },
+    {
+      "name": "parallax-scene-inspector",
+      "transport": "stdio",
+      "command": "node mcp/servers/scene-inspector-mcp.mjs",
+      "description": "PARALLAX compliance auditor and confirmation-guarded test-scene preset manager",
+      "latencyMs": 2175,
+      "status": "connected",
+      "serverInfo": {
+        "name": "parallax-scene-inspector",
+        "version": "1.0.0"
+      },
+      "toolCount": 3,
+      "tools": [
+        {
+          "name": "audit_parallax_compliance",
+          "description": "Scan PARALLAX src/ files to verify 100% procedural Three.js compliance (zero GLB/GLTF/FBX/OBJ/STL imports) and intact core game modules."
+        },
+        {
+          "name": "inspect_test_scene_spec",
+          "description": "Inspect the active procedural MCP Test Scene specification, preset overrides (if saved), and rendering budget."
+        },
+        {
+          "name": "save_test_scene_preset",
+          "description": "Save or reset mcp/test-scene-preset.json. Requires confirmDestructive: true when overwriting or resetting an existing preset."
+        }
+      ],
+      "smokeTest": {
+        "tool": "audit_parallax_compliance",
+        "ok": true,
+        "outputPreview": "{\n  \"scannedFiles\": 45,\n  \"proceduralCompliant\": true,\n  \"violations\": [],\n  \"coreModulesPreserved\": true,\n  \"coreModules\": [\n    {\n      \"file\": \"src/core/Game.ts\",\n      \"preserved\": true\n    },\n    {\n      \"file\": \"src/world/CityBlueprint.ts\",\n      \"preserved\": true\n    },\n    {\n      \"file\": \"src/world/CityChunkSt"
+      }
+    }
+  ]
+}

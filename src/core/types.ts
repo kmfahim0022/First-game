@@ -3,7 +3,71 @@ import * as THREE from 'three';
 export type GraphicsQuality = 'low' | 'medium' | 'high' | 'ultra';
 export type WeatherType = 'clear' | 'cloudy' | 'rain' | 'heavy_rain' | 'fog';
 export type CameraMode = 'third_person' | 'first_person' | 'vehicle' | 'cinematic';
-export type GamePhase = 'loading' | 'menu' | 'playing' | 'paused';
+export type GamePhase = 'loading' | 'menu' | 'character_select' | 'playing' | 'paused' | 'photo';
+
+export type CharacterGender = 'male' | 'female';
+export type HairStyleId = 'short_crop' | 'swept_tech' | 'shoulder_wave' | 'high_ponytail' | 'buzz_taper' | 'cyber_bob';
+export type TopStyleId = 'tech_jacket' | 'tactical_vest' | 'hoodie' | 'fitted_tee';
+export type PantsStyleId = 'cargo_slim' | 'athletic_jogger' | 'denim_straight';
+export type ShoeStyleId = 'aero_sneakers' | 'urban_boots' | 'low_trainers';
+export type AccessoryId = 'none' | 'visor_glasses' | 'tech_headphones' | 'comm_earpiece' | 'messenger_pack';
+export type SkinFinish = 'natural' | 'warm_satin' | 'matte';
+
+export interface CharacterCustomization {
+  gender: CharacterGender;
+  hairStyle: HairStyleId;
+  hairColor: number;
+  eyeColor: number;
+  skinColor: number;
+  skinFinish: SkinFinish;
+  topStyle: TopStyleId;
+  shirtColor: number;
+  jacketColor: number;
+  pantsStyle: PantsStyleId;
+  pantsColor: number;
+  shoeStyle: ShoeStyleId;
+  shoeColor: number;
+  accessory: AccessoryId;
+}
+
+export type PhotoFilterPreset =
+  | 'none'
+  | 'parallax_cyan'
+  | 'cinema_teal_orange'
+  | 'noir_mono'
+  | 'golden_analog'
+  | 'cyber_neon'
+  | 'bleach_bypass'
+  | 'dream_bloom';
+
+export interface PhotoModeSettings {
+  dofEnabled: boolean;
+  focusDistance: number;
+  aperture: number; // 0..1 UI scale (0 = crisp f/16, 1 = ultra shallow f/1.4)
+  maxBlur: number; // 0.004..0.032
+  filter: PhotoFilterPreset;
+  filterIntensity: number; // 0..1
+  exposure: number; // -1..1 EV
+  contrast: number; // 0.7..1.45
+  saturation: number; // 0..1.75
+  vignette: number; // 0..0.9
+  grain: number; // 0..0.35
+  chromaticAberration: number; // 0..1
+  fov: number; // 20..95
+  rollDeg: number; // -45..45
+  showGrid: boolean;
+  freezeTime: boolean;
+}
+
+export interface CapturedPhoto {
+  id: string;
+  dataUrl: string;
+  timestamp: number;
+  filter: PhotoFilterPreset;
+  district: string;
+  width: number;
+  height: number;
+}
 
 export type RealityMechanic =
   | 'spatial_fold'
@@ -94,6 +158,18 @@ export interface ParallaxTargetInfo {
   active: boolean;
 }
 
+export type DroneState = 'escort' | 'approaching' | 'scanning' | 'complete';
+
+export interface DroneScanInfo {
+  state: DroneState;
+  targetName: string | null;
+  targetCategory: 'landmark' | 'anomaly' | 'collectible' | 'npc' | 'mission' | null;
+  targetDistance: number | null;
+  scanHint: string | null;
+  progress: number; // 0..1
+  scannedCount: number;
+}
+
 export interface HUDState {
   phase: GamePhase;
   fps: number;
@@ -125,6 +201,10 @@ export interface HUDState {
   playerYaw: number;
   checkpointSavedAt: number | null;
   notification: string | null;
+  discoveredLocations: string[];
+  totalDiscoverableLocations: number;
+  activeCityEvent: string | null;
+  droneScan: DroneScanInfo;
 }
 
 export interface SaveGameData {
@@ -144,6 +224,8 @@ export interface SaveGameData {
   weather: WeatherType;
   realityPlane?: RealityPlane;
   gravityPreset?: GravityPreset;
+  discoveredLocations?: string[];
+  character?: CharacterCustomization;
 }
 
 export interface InputState {
