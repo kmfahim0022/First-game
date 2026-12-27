@@ -1,0 +1,6 @@
+{
+  "name": "Vale Horizon",
+  "description": "Procedural 3D open-world exploration and driving game built with Three.js, Rapier physics, custom GLSL shaders, and Web Audio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
